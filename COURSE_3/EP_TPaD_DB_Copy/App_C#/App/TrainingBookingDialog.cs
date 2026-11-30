@@ -11,7 +11,7 @@ namespace LP_PopovD_App
         private readonly TextBox tenant = new();
         internal string Tenant => tenant.Text.Trim();
 
-        internal TrainingBookingDialog(DateTime date, TrainingSlot slot, int zones, string suggestedTenant)
+        internal TrainingBookingDialog(DateTime date, TrainingSlot slot, int zones, string suggestedTenant, decimal? quote = null)
         {
             Text = "Бронирование зон";
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -38,7 +38,7 @@ namespace LP_PopovD_App
             tenant.AccessibleName = "Арендатор или название команды";
             Label note = new() { AutoSize = false, Bounds = new Rectangle(28, 214, 460, 42),
                 ForeColor = Color.FromArgb(174, 210, 231),
-                Text = "Заказ сохранится в общей базе данных.\nОплата через приложение не производится." };
+                Text = quote.HasValue ? $"Предварительная стоимость: {quote.Value:N2} ₽.\nУчебный тариф. Оплата не производится." : "Заказ сохранится в общей базе данных.\nОплата не производится." };
             Button confirm = new DialogButton { Text = "СОХРАНИТЬ БРОНЬ", Bounds = new Rectangle(248, 275, 240, 40),
                 FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false, BackColor = Color.FromArgb(26, 108, 153) };
             confirm.FlatAppearance.BorderSize = 0;

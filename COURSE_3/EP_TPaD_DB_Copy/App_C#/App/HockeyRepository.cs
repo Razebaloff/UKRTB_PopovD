@@ -4,6 +4,7 @@ using NpgsqlTypes;
 namespace LP_PopovD_App
 {
     internal sealed record HockeyActor(long Id, string Login, string Role, string Last, string First, string Middle, string Email);
+    internal sealed record RoleAccount(long Id,string Login,string Role);
     internal sealed record HockeyOrder(Guid Id, DateTime Date, int Slot, int Zones, string Tenant, string Status, decimal Price, string Login, long Owner);
     internal sealed class HockeyRepository
     {
@@ -47,11 +48,47 @@ namespace LP_PopovD_App
                 FROM public.hockey_booking b JOIN public.hockey_booking_zone z USING(id_booking)
                 WHERE z.active AND b.booking_date>=@from AND b.booking_date<@to
                 GROUP BY b.id_booking
+                UNION ALL
+                SELECT md5(d.day::text||':'||g.slot::text||':'||t.zone::text)::uuid,d.day::date,g.slot,t.zone::int,'Занято',now()
+                FROM generate_series(@from::date,@to::date-1,interval '1 day') d(day)
+                CROSS JOIN generate_series(0,10) g(slot)
+                CROSS JOIN public.hockey_zone_tariff t
+                WHERE EXISTS(
+                    SELECT 1 FROM public.order_on_rent o JOIN public.rent_session s USING(id_rent_session)
+                    JOIN public.accept ac USING(id_accept)
+                    WHERE s.id_service=t.id_service AND ac.condition<>'Отменён'
+                    AND s.start_time<d.day+interval '8 hours'+g.slot*interval '70 minutes'+interval '60 minutes'
+                    AND s.end_time>d.day+interval '8 hours'+g.slot*interval '70 minutes'
+                    AND NOT EXISTS(SELECT 1 FROM public.hockey_booking_zone z WHERE z.id_order_on_rent=o.id_order_on_rent)
+                )
                 """,("actor",actor),("from",DateOnly.FromDateTime(monday)),("to",DateOnly.FromDateTime(monday.AddDays(7))));
             using var r=q.ExecuteReader();
             var rows=new List<TrainingBooking>();
             while(r.Read()) rows.Add(new(r.GetGuid(0),r.GetFieldValue<DateOnly>(1).ToDateTime(TimeOnly.MinValue),r.GetInt32(2),r.GetInt32(3),r.GetString(4),r.GetDateTime(5)));
             return rows;
+        }
+        internal decimal Quote(int zones)
+        {
+            using var c=Open();
+            using var q=Cmd(c,"SELECT coalesce(sum(price),0),count(*) FROM public.hockey_zone_tariff WHERE (@z & zone)<>0",("z",zones));
+            using var r=q.ExecuteReader();r.Read();
+            if(r.GetInt64(1)!=(zones==3?2:1))throw new InvalidOperationException("Тариф не настроен.");
+            return r.GetDecimal(0);
+        }
+        internal IReadOnlyList<RoleAccount> Accounts(string login)
+        {
+            var actor=Actor(login);
+            if(actor.Role!="administrator")throw new InvalidOperationException("Нет прав администратора.");
+            using var c=Open();
+            using var q=Cmd(c,"SELECT id_account,login,role FROM public.hockey_account ORDER BY login,id_account");
+            using var r=q.ExecuteReader();var rows=new List<RoleAccount>();
+            while(r.Read()) rows.Add(new(r.GetInt64(0),r.GetString(1),r.GetString(2)));
+            return rows;
+        }
+        internal void SetRole(string login,long id,string role)
+        {
+            var actor=Actor(login);
+            using var c=Open();using var q=Cmd(c,"SELECT public.hockey_set_role(@a,@t,@r)",("a",actor.Id),("t",id),("r",role));q.ExecuteNonQuery();
         }
         internal void Book(string login,DateTime date,int slot,int zones,string tenant)
         {
@@ -65,13 +102,9 @@ namespace LP_PopovD_App
             var actor=Actor(login);
             using var c=Open();
             using var q=Cmd(c, """
-                SELECT b.id_booking,b.booking_date,b.slot,sum(z.zone)::int,b.tenant,b.status,sum(ro.price),a.login,b.id_account
-                FROM public.hockey_booking b JOIN public.hockey_booking_zone z USING(id_booking)
-                JOIN public.order_on_rent o USING(id_order_on_rent)
-                JOIN public.reserve_on_order ro USING(id_reserve_on_order)
-                JOIN public.hockey_account a ON a.id_account=b.id_account
-                WHERE (@staff OR b.id_account=@a)
-                GROUP BY b.id_booking,a.login ORDER BY b.booking_date,b.slot,b.id_booking
+                SELECT id_booking,booking_date,slot,zones,tenant,status,price,login,id_account
+                FROM public.hockey_order_report WHERE (@staff OR id_account=@a)
+                ORDER BY booking_date,slot,id_booking
                 """,("staff",actor.Role!="user"),("a",actor.Id));
             using var r=q.ExecuteReader();
             var rows=new List<HockeyOrder>();

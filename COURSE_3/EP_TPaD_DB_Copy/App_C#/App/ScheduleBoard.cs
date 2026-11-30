@@ -36,6 +36,7 @@ namespace LP_PopovD_App
             long minute = CentreNow.Ticks / TimeSpan.TicksPerMinute;
             if (minute == lastMinute) return;
             lastMinute = minute;
+            if (Visible) Reload();
             ContentChanged();
         }
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -418,7 +419,7 @@ namespace LP_PopovD_App
                     profile.ShowDialog(FindForm());
                     return;
                 }
-                using TrainingBookingDialog dialog = new(SelectedDate, TrainingSchedule.Slots[selectedSlot], selectedZones, SuggestedTenant);
+                using TrainingBookingDialog dialog = new(SelectedDate, TrainingSchedule.Slots[selectedSlot], selectedZones, SuggestedTenant, bookings.Quote(selectedZones));
                 if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
                 bookings.Book(Login,SelectedDate,selectedSlot,selectedZones,dialog.Tenant);
                 SuggestedTenant = dialog.Tenant;

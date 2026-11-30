@@ -48,7 +48,11 @@ namespace LP_PopovD_App
             actions.Controls.Add(Button("Отменить",()=>Change("cancel")));
             actions.Controls.Add(Button("Получен",()=>Change("receive")));
             actions.Controls.Add(Button("Изменить",Edit));
-            if(actor.Role=="administrator") actions.Controls.Add(Button("Удалить отменённый",()=>Change("delete")));
+            if(actor.Role=="administrator")
+            {
+                actions.Controls.Add(Button("Удалить отменённый",()=>Change("delete")));
+                actions.Controls.Add(Button("Роли",()=>{using var roles=new RolesForm(login);roles.ShowDialog(this);Reload();}));
+            }
             actions.Controls.Add(Button("Excel (.xlsx)",Export));
             actions.Controls.Add(Button("Закрыть",Close));actions.Controls.Add(summary);
             Controls.Add(grid);Controls.Add(actions);Controls.Add(top);
