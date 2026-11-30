@@ -36,7 +36,7 @@ namespace LP_PopovD_App
                         w.WriteEndElement();
                     }
                     Row("ID","Дата","Время","Зоны","Арендатор","Статус","Цена, руб.","Логин");
-                    foreach(var x in rows)Row(x.Id.ToString(),x.Date.ToString("yyyy-MM-dd"),TrainingSchedule.Slots[x.Slot].Label,OrdersForm.Zones(x.Zones),x.Tenant,x.Status,x.Price,x.Login);
+                    foreach(var x in rows)Row(x.Id.ToString(),x.Date.ToString("yyyy-MM-dd"),TrainingSchedule.Slots[x.Slot].Label,x.Zones==3?"Обе зоны":$"Зона {x.Zones}",x.Tenant,x.Status,x.Price,x.Login);
                     Row("Итого","","","","","",rows.Sum(x=>x.Price),"");
                     w.WriteEndElement();w.WriteEndElement();w.WriteEndDocument();
                 }
