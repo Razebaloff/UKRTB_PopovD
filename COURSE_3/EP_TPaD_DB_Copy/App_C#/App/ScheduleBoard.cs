@@ -18,20 +18,22 @@ namespace LP_PopovD_App
             { new(770, 800, 126, 45), new(906, 800, 126, 45), new(1042, 800, 156, 45) };
         private static readonly RectangleF BookButton = new(1220, 795, 326, 55);
         private readonly CultureInfo russian = CultureInfo.GetCultureInfo("ru-RU");
-        private readonly TrainingBookingStore bookings = new();
+        private readonly HockeyRepository bookings = new();
+        internal string? Login { get; set; }
+        private static DateTime CentreNow => TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Ekaterinburg Standard Time");
         private readonly ToolTip tip = new();
         private IReadOnlyList<TrainingBooking> rows = Array.Empty<TrainingBooking>();
-        private DateTime monday = TrainingSchedule.MondayOf(DateTime.Today);
-        private int selectedDay = ((int)DateTime.Today.DayOfWeek + 6) % 7, selectedSlot, selectedZones = 1;
+        private DateTime monday = TrainingSchedule.MondayOf(CentreNow.Date);
+        private int selectedDay = ((int)CentreNow.Date.DayOfWeek + 6) % 7, selectedSlot, selectedZones = 1;
         private PointF hover = new(-1, -1);
         private string message = "", dataError = "";
         private Bitmap? contentCache, footerCache;
         internal event Action<Graphics>? OverlayPaint;
         private bool contentDirty = true, bookingEnabled;
-        private long lastMinute = DateTime.Now.Ticks / TimeSpan.TicksPerMinute;
+        private long lastMinute = CentreNow.Ticks / TimeSpan.TicksPerMinute;
         internal void RefreshTime()
         {
-            long minute = DateTime.Now.Ticks / TimeSpan.TicksPerMinute;
+            long minute = CentreNow.Ticks / TimeSpan.TicksPerMinute;
             if (minute == lastMinute) return;
             lastMinute = minute;
             ContentChanged();
@@ -68,14 +70,14 @@ namespace LP_PopovD_App
         {
             try
             {
-                IReadOnlyList<TrainingBooking> next = bookings.Load();
+                IReadOnlyList<TrainingBooking> next = bookings.Schedule(monday, Login);
                 bool changed = dataError.Length > 0 || !rows.SequenceEqual(next);
                 rows = next; dataError = "";
                 if (changed) ContentChanged();
                 return;
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-            { dataError = "Журнал аренды недоступен. Бронирование приостановлено."; }
+            catch (Exception error)
+            { rows = Array.Empty<TrainingBooking>(); dataError = HockeyRepository.Error(error); }
             ContentChanged();
         }
 
@@ -123,7 +125,7 @@ namespace LP_PopovD_App
         private TrainingBooking? At(DateTime date, int slot, int zone) =>
             dataError.Length > 0 ? null : rows.FirstOrDefault(row => row.Date == date.Date && row.Slot == slot && (row.Zones & zone) != 0);
         private bool Started(DateTime date, int slot) =>
-            date.Date.Add(TrainingSchedule.Slots[slot].Start.ToTimeSpan()) <= DateTime.Now;
+            date.Date.Add(TrainingSchedule.Slots[slot].Start.ToTimeSpan()) <= CentreNow;
         private bool Available(int zones) => bookingEnabled && dataError.Length == 0 && !Started(SelectedDate, selectedSlot) &&
             !rows.Any(row => row.Date == SelectedDate && row.Slot == selectedSlot && (row.Zones & zones) != 0);
         private TrainingBooking? SelectedBooking
@@ -242,7 +244,7 @@ namespace LP_PopovD_App
                     float x = DaysLeft + day * DayWidth;
                     DateTime date = monday.AddDays(day);
                     Label(g, date.ToString("ddd", russian).ToUpper(russian) + $"  {date:dd.MM}", medium,
-                        date == DateTime.Today ? freeInk : white, new(x, DayHeaderTop, DayWidth, 42));
+                        date == CentreNow.Date ? freeInk : white, new(x, DayHeaderTop, DayWidth, 42));
                     Label(g, "ЗОНА 1", small, pale, new(x, DayHeaderTop + 42, DayWidth / 2, 28));
                     Label(g, "ЗОНА 2", small, pale, new(x + DayWidth / 2, DayHeaderTop + 42, DayWidth / 2, 28));
                 }
@@ -365,8 +367,8 @@ namespace LP_PopovD_App
                         medium, available || SelectedBooking != null ? white : muted, false, available);
                 }
                 Label(g, dataError.Length > 0 ? dataError : message.Length > 0 ? message :
-                    bookingEnabled ? "ЛОКАЛЬНЫЙ ЖУРНАЛ: БРОНИ СОХРАНЯЮТСЯ НА ЭТОМ УСТРОЙСТВЕ." :
-                    "ТОЛЬКО ПРОСМОТР. ДАННЫЕ О ЗАНЯТОСТИ — ЛОКАЛЬНЫЕ.",
+                    bookingEnabled ? "ЗАКАЗЫ СОХРАНЯЮТСЯ В БАЗЕ ДАННЫХ." :
+                    "ТОЛЬКО ПРОСМОТР. ДАННЫЕ ИЗ POSTGRESQL.",
                     normal, dataError.Length > 0 ? busyInk : pale, new(52, 861, 1490, 27), StringAlignment.Near);
         }
 
@@ -399,34 +401,30 @@ namespace LP_PopovD_App
             // Запрет относится и к мыши, и к Enter, и к отмене существующей брони.
             if (!bookingEnabled) return;
             Reload(); // Повторно читаем перед выбором, а запись проверяет конфликт под блокировкой.
-            TrainingBooking? occupied = SelectedBooking;
-            if (occupied != null)
+            if (Login == null || dataError.Length > 0) return;
+            if (SelectedBooking != null)
             {
-                string zones = occupied.Zones == 3 ? "Обе зоны" : occupied.Zones == 1 ? "Зона 1" : "Зона 2";
-                if (MessageBox.Show(this, $"{occupied.Date:dd.MM.yyyy} · {TrainingSchedule.Slots[occupied.Slot].Label}\n" +
-                    $"{zones}\nАрендатор: {occupied.Tenant}\n\nСнять эту локальную бронь?",
-                    "Локальная бронь", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                    MessageBoxDefaultButton.Button2) == DialogResult.Yes)
-                {
-                    try { bookings.Cancel(occupied.Id); message = "Локальная бронь снята."; }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or
-                        InvalidOperationException or System.Text.Json.JsonException) { message = "Не удалось снять бронь: " + error.Message; }
-                    Reload();
-                }
+                message = "Зона занята. Свои заказы можно открыть в профиле.";
+                SelectionChanged();
                 return;
             }
             if (!Available(selectedZones)) return;
-            using TrainingBookingDialog dialog = new(SelectedDate, TrainingSchedule.Slots[selectedSlot], selectedZones, SuggestedTenant);
-            if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
             try
             {
-                bookings.Book(SelectedDate, selectedSlot, selectedZones, dialog.Tenant);
+                var actor=bookings.Actor(Login);
+                if (actor.Last.Length == 0 || actor.First.Length == 0)
+                {
+                    using var profile=new OrdersForm(Login);
+                    profile.ShowDialog(FindForm());
+                    return;
+                }
+                using TrainingBookingDialog dialog = new(SelectedDate, TrainingSchedule.Slots[selectedSlot], selectedZones, SuggestedTenant);
+                if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
+                bookings.Book(Login,SelectedDate,selectedSlot,selectedZones,dialog.Tenant);
                 SuggestedTenant = dialog.Tenant;
-                message = "Бронь сохранена на этом устройстве.";
+                message = "Заказ создан. Ожидайте подтверждения менеджером.";
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or
-                InvalidOperationException or ArgumentException or System.Text.Json.JsonException)
-            { message = "Бронь не сохранена: " + error.Message; }
+            catch (Exception error) { message = HockeyRepository.Error(error); }
             Reload();
         }
 
@@ -442,7 +440,7 @@ namespace LP_PopovD_App
             message = "";
             if (PreviousWeek.Contains(p)) monday = monday.AddDays(-7);
             else if (NextWeek.Contains(p)) monday = monday.AddDays(7);
-            else if (TodayButton.Contains(p)) { monday = TrainingSchedule.MondayOf(DateTime.Today); selectedDay = ((int)DateTime.Today.DayOfWeek + 6) % 7; }
+            else if (TodayButton.Contains(p)) { monday = TrainingSchedule.MondayOf(CentreNow.Date); selectedDay = ((int)CentreNow.Date.DayOfWeek + 6) % 7; }
             else if (CellAt(p, out int day, out int slot, out int zone))
             { selectedDay = day; selectedSlot = slot; selectedZones = bookingEnabled ? zone : 3; }
             else if (p.Y >= DayHeaderTop && p.Y < RowTop && p.X >= DaysLeft && p.X < DaysLeft + DayWidth * 7)
@@ -453,7 +451,7 @@ namespace LP_PopovD_App
             }
             else if (bookingEnabled && BookButton.Contains(p)) ActivateBooking();
             else if (bookingEnabled) for (int i = 0; i < ZoneChoices.Length; i++) if (ZoneChoices[i].Contains(p)) selectedZones = i + 1;
-            if (monday != oldMonday) ContentChanged();
+            if (monday != oldMonday) { Reload(); ContentChanged(); }
             else if (selectedDay != oldDay || selectedSlot != oldSlot ||
                 selectedZones != oldZones || oldMessage != message) SelectionChanged();
         }
@@ -471,7 +469,7 @@ namespace LP_PopovD_App
                 TrainingBooking? booking = At(monday.AddDays(day), slot, zone);
                 help = $"{monday.AddDays(day):dd.MM} · {TrainingSchedule.Slots[slot].Label} · Зона {(zone == 1 ? 1 : 2)}\n" +
                     (dataError.Length > 0 ? "Данные о занятости недоступны" : booking == null ? Started(monday.AddDays(day), slot)
-                        ? "Сеанс уже начался или завершён" : "Свободна в локальном журнале" : bookingEnabled ? "Занята: " + booking.Tenant : "Занята");
+                        ? "Сеанс уже начался или завершён" : "Свободна" : bookingEnabled ? "Занята: " + booking.Tenant : "Занята");
             }
             if (tip.GetToolTip(this) != help) tip.SetToolTip(this, help);
             RectangleF oldHot = HotArea(hover), nextHot = HotArea(p);
@@ -498,14 +496,15 @@ namespace LP_PopovD_App
                 case Keys.Down: selectedSlot = Math.Min(TrainingSchedule.Slots.Count - 1, selectedSlot + 1); break;
                 case Keys.PageUp: monday = monday.AddDays(-7); break;
                 case Keys.PageDown: monday = monday.AddDays(7); break;
-                case Keys.Home: monday = TrainingSchedule.MondayOf(DateTime.Today); selectedDay = ((int)DateTime.Today.DayOfWeek + 6) % 7; break;
+                case Keys.Home: monday = TrainingSchedule.MondayOf(CentreNow.Date); selectedDay = ((int)CentreNow.Date.DayOfWeek + 6) % 7; break;
                 case Keys.Space: if (bookingEnabled) selectedZones = selectedZones % 3 + 1; break;
                 case Keys.Enter: ActivateBooking(); break;
                 case Keys.F5: Reload(); break;
                 default: return;
             }
             e.Handled = e.SuppressKeyPress = true;
-            if (monday != oldMonday || e.KeyCode == Keys.F5) ContentChanged();
+            if (monday != oldMonday) { Reload(); ContentChanged(); }
+            else if (e.KeyCode == Keys.F5) ContentChanged();
             else if (selectedDay != oldDay || selectedSlot != oldSlot ||
                 selectedZones != oldZones || oldMessage != message) SelectionChanged();
         }

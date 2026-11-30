@@ -320,6 +320,7 @@ namespace LP_PopovD_App
                 Action action = () => { };
                 if (target.HasValue) action = () => _ = NavigateAsync(target.Value, Center(button));
                 else if (button == submitButton) action = () => _ = SubmitAuthAsync();
+                else if (button == profileButton) action = OpenOrders;
                 else if (button == mapButton) action = () => OpenInformationLink(InformationPanel.MapUrl);
                 else if (button == siteButton) action = () => OpenInformationLink(InformationPanel.SiteUrl);
                 feedbackSource = button;
@@ -331,6 +332,18 @@ namespace LP_PopovD_App
             catch (OperationCanceledException) { }
             catch (Exception error) { ShowRenderError(error, cache); ShowScreenControls(); }
             finally { if (cache == surfaces) preparingAction = false; }
+        }
+
+        private void OpenOrders()
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(authenticatedLogin)) throw new InvalidOperationException("Войдите в систему.");
+                using var dialog = new OrdersForm(authenticatedLogin);
+                dialog.ShowDialog(this);
+            }
+            catch (Exception error) { MessageBox.Show(this,HockeyRepository.Error(error),"Профиль",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+            finally { ShowScreenControls(); Invalidate(true); }
         }
 
         private void OpenInformationLink(string url)
@@ -739,7 +752,9 @@ namespace LP_PopovD_App
                 if (target == AppScreen.Schedule && screen != AppScreen.Schedule)
                 {
                     scheduleReturnScreen = screen;
-                    scheduleBoard.BookingEnabled = screen == AppScreen.Menu;
+                    scheduleBoard.Login = screen == AppScreen.Menu ? authenticatedLogin : null;
+                    scheduleBoard.BookingEnabled = scheduleBoard.Login != null;
+                    scheduleBoard.Reload();
                     if (!string.IsNullOrWhiteSpace(authenticatedLogin)) scheduleBoard.SuggestedTenant = authenticatedLogin;
                 }
                 focusInformationOnReturn = target == AppScreen.Menu && screen == AppScreen.Information;

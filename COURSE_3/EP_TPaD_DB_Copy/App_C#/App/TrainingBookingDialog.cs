@@ -38,7 +38,7 @@ namespace LP_PopovD_App
             tenant.AccessibleName = "Арендатор или название команды";
             Label note = new() { AutoSize = false, Bounds = new Rectangle(28, 214, 460, 42),
                 ForeColor = Color.FromArgb(174, 210, 231),
-                Text = "Бронь сохранится только на этом устройстве.\nЗаявка в организацию и оплата не отправляются." };
+                Text = "Заказ сохранится в общей базе данных.\nОплата через приложение не производится." };
             Button confirm = new DialogButton { Text = "СОХРАНИТЬ БРОНЬ", Bounds = new Rectangle(248, 275, 240, 40),
                 FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false, BackColor = Color.FromArgb(26, 108, 153) };
             confirm.FlatAppearance.BorderSize = 0;
