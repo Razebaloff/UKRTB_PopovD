@@ -20,7 +20,14 @@ namespace LP_PopovD_App
         private readonly System.Windows.Forms.Timer transitionTimer, stickTimer, successTimer;
         private readonly StickAnimationState stickAnimation = new();
         private readonly LoginFlowState loginFlow = new();
-        private readonly HockeyAccountService accounts = new();
+        // Только явный локальный режим отладки: настоящий пароль всё равно проверяется в PostgreSQL.
+#if DEBUG
+        private static readonly bool LocalDemoVerification =
+            Environment.GetEnvironmentVariable("HOCKEY_DEMO_VERIFICATION") == "1";
+#else
+        private const bool LocalDemoVerification = false;
+#endif
+        private readonly HockeyAccountService accounts = new(demoCodeMode: LocalDemoVerification);
         private readonly RememberedLoginStore preferences = new();
         private LoginSuccessDrawing? loginSuccess;
         private VerificationRevealDrawing? verificationReveal;
@@ -878,12 +885,12 @@ namespace LP_PopovD_App
                         Invalidate(true);
                         await accounts.RequestRegistrationAsync(
                             loginInput.Value.Trim(), passwordInput.Value, emailInput.Value.Trim());
-                        authStatus = "Код отправлен на электронную почту.";
+                        authStatus = LocalDemoVerification ? "ДЕМО: введите любой непустой код." : "Код отправлен на электронную почту.";
                         BeginVerificationReveal(next, cleanSurface, registration: true);
                     }
                     else if (string.IsNullOrWhiteSpace(codeInput.Value))
                     {
-                        authStatus = "Введите код подтверждения из письма.";
+                        authStatus = LocalDemoVerification ? "ДЕМО: введите любой непустой код." : "Введите код подтверждения из письма.";
                         codeInput.FocusInput();
                         Invalidate(true);
                     }
@@ -912,12 +919,12 @@ namespace LP_PopovD_App
                     Invalidate(true);
                     await accounts.RequestLoginAsync(loginInput.Value.Trim(), passwordInput.Value);
                     loginFlow.RequestCode();
-                    authStatus = "Код отправлен на электронную почту.";
+                    authStatus = LocalDemoVerification ? "ДЕМО: введите любой непустой код." : "Код отправлен на электронную почту.";
                     BeginVerificationReveal(next, cleanSurface, registration: false);
                 }
                 else if (string.IsNullOrWhiteSpace(codeInput.Value))
                 {
-                    authStatus = "Введите код подтверждения из письма.";
+                    authStatus = LocalDemoVerification ? "ДЕМО: введите любой непустой код." : "Введите код подтверждения из письма.";
                     codeInput.FocusInput();
                     Invalidate(true);
                 }
