@@ -44,6 +44,9 @@ namespace LP_PopovD_App
         private string authStatus = "", rememberedLogin = "", successLogin = "";
         private bool successRemember, successFromRegistration;
         private string? authenticatedLogin;
+        private string? authenticatedRole;
+        private readonly CapsuleButton myOrdersButton;
+        private bool IsOrdinaryUser => authenticatedRole == "user";
         // Имя вошедшего пользователя хранится в памяти текущей сессии.
         // Регистрация устанавливает его после записи аккаунта в PostgreSQL.
         internal string? AuthenticatedLogin => authenticatedLogin;
@@ -106,6 +109,7 @@ namespace LP_PopovD_App
             submitButton = new CapsuleButton { Primary = true, TabIndex = 4 };
             backButton = new CapsuleButton(crackOnHover: true)
             { Text = "НАЗАД", TabIndex = 5, AccessibleName = "Назад" };
+            myOrdersButton = new CapsuleButton { Text = "МОИ ЗАКАЗЫ", AccessibleName = "Мои заказы", Primary = true };
             informationPanel = new InformationPanel();
             mapButton = new CapsuleButton { Text = "ОТКРЫТЬ В ЯНДЕКС КАРТАХ", AccessibleName = "Открыть центр в Яндекс Картах", Primary = true };
             siteButton = new CapsuleButton { Text = "САЙТ ЦЕНТРА", AccessibleName = "Открыть сайт центра" };
@@ -113,7 +117,7 @@ namespace LP_PopovD_App
             scheduleBoard.OverlayPaint += PaintScheduleCracks;
             Controls.Add(scheduleBoard);
             foreach (Control control in new Control[] { loginInput, passwordInput, emailInput, codeInput, rememberCheck, submitButton, backButton,
-                informationPanel, mapButton, siteButton })
+                informationPanel, mapButton, siteButton, myOrdersButton })
             {
                 control.Visible = false;
                 Controls.Add(control);
@@ -164,6 +168,7 @@ namespace LP_PopovD_App
             if (registeredDuringAnimation)
             {
                 authenticatedLogin = successLogin;
+                authenticatedRole = "user"; // Регистрация всегда создаёт обычного пользователя.
                 screen = AppScreen.Menu;
                 accounts.Reset();
                 loginFlow.Reset();
@@ -327,7 +332,8 @@ namespace LP_PopovD_App
                 Action action = () => { };
                 if (target.HasValue) action = () => _ = NavigateAsync(target.Value, Center(button));
                 else if (button == submitButton) action = () => _ = SubmitAuthAsync();
-                else if (button == profileButton) action = OpenOrders;
+                else if (button == profileButton) action = OpenProfile;
+                else if (button == myOrdersButton) action = OpenOrders;
                 else if (button == mapButton) action = () => OpenInformationLink(InformationPanel.MapUrl);
                 else if (button == siteButton) action = () => OpenInformationLink(InformationPanel.SiteUrl);
                 feedbackSource = button;
@@ -341,12 +347,25 @@ namespace LP_PopovD_App
             finally { if (cache == surfaces) preparingAction = false; }
         }
 
+        private void OpenProfile()
+        {
+            if (!IsOrdinaryUser) { OpenOrders(); return; }
+            try
+            {
+                if (string.IsNullOrWhiteSpace(authenticatedLogin)) throw new InvalidOperationException("Войдите в систему.");
+                using var dialog = new UserProfileForm(authenticatedLogin);
+                dialog.ShowDialog(this);
+            }
+            catch (Exception error) { MessageBox.Show(this,HockeyRepository.Error(error),"Профиль",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+            finally { ShowScreenControls(); Invalidate(true); }
+        }
+
         private void OpenOrders()
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(authenticatedLogin)) throw new InvalidOperationException("Войдите в систему.");
-                using var dialog = new OrdersForm(authenticatedLogin);
+                using var dialog = new OrdersForm(authenticatedLogin, userOnly: IsOrdinaryUser);
                 dialog.ShowDialog(this);
             }
             catch (Exception error) { MessageBox.Show(this,HockeyRepository.Error(error),"Профиль",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
@@ -523,8 +542,10 @@ namespace LP_PopovD_App
             submitButton.AccessibleName = submitButton.Text;
             submitButton.SetScale(scale);
             backButton.SetScale(scale);
-            backButton.Text = screen == AppScreen.Menu ? "КО ВХОДУ" : "НАЗАД";
-            backButton.AccessibleName = screen == AppScreen.Menu ? "Ко входу" : "Назад";
+            myOrdersButton.SetScale(scale);
+            myOrdersButton.Bounds = ToPixels(new RectangleF(665, 590, 270, 54));
+            backButton.Text = screen == AppScreen.Menu ? (IsOrdinaryUser ? "ВЫЙТИ" : "КО ВХОДУ") : "НАЗАД";
+            backButton.AccessibleName = backButton.Text;
             submitButton.Bounds = ToPixels(registration ? JerseyDrawing.SubmitBounds : JerseyDrawing.LoginSubmitBounds);
             backButton.Bounds = screen == AppScreen.Schedule
                 ? new Rectangle(
@@ -550,6 +571,8 @@ namespace LP_PopovD_App
             bool auth = screen is AppScreen.Login or AppScreen.Registration;
             entryButton.Visible = registrationButton.Visible = entryScheduleButton.Visible = entry;
             rentButton.Visible = profileButton.Visible = informationButton.Visible = scheduleButton.Visible = menu;
+            myOrdersButton.Visible = menu && IsOrdinaryUser;
+            Text = menu && IsOrdinaryUser ? "ТЕРРИТОРИЯ ХОККЕЯ — личный кабинет пользователя" : "ТЕРРИТОРИЯ ХОККЕЯ";
             informationPanel.Visible = mapButton.Visible = siteButton.Visible = screen == AppScreen.Information;
             scheduleBoard.Visible = schedule;
             if (schedule)
@@ -588,7 +611,8 @@ namespace LP_PopovD_App
                 profileButton.TabIndex = 1;
                 informationButton.TabIndex = 2;
                 scheduleButton.TabIndex = 3;
-                backButton.TabIndex = 4;
+                myOrdersButton.TabIndex = 4;
+                backButton.TabIndex = 5;
             }
             else if (screen == AppScreen.Schedule)
             {
@@ -633,7 +657,7 @@ namespace LP_PopovD_App
             AppScreen.Entry => new Control[]
                 { entryButton, registrationButton, entryScheduleButton },
             AppScreen.Menu => new Control[]
-                { rentButton, profileButton, informationButton, scheduleButton, backButton },
+                { rentButton, profileButton, informationButton, scheduleButton, myOrdersButton, backButton },
             AppScreen.Schedule => new Control[]
                 { scheduleBoard, backButton },
             AppScreen.Information => new Control[]
@@ -750,6 +774,8 @@ namespace LP_PopovD_App
             {
                 Bitmap? next = await cache.GetAsync(new(target));
                 if (next == null || cache != surfaces || IsDisposed || Disposing) return;
+                if (target == AppScreen.Menu)
+                    authenticatedRole = new HockeyRepository().Actor(authenticatedLogin).Role;
                 before ??= CaptureScreen();
                 HideScreenControls();
                 ClearValues();
@@ -762,12 +788,18 @@ namespace LP_PopovD_App
                     scheduleBoard.Login = screen == AppScreen.Menu ? authenticatedLogin : null;
                     scheduleBoard.BookingEnabled = scheduleBoard.Login != null;
                     scheduleBoard.Reload();
-                    if (!string.IsNullOrWhiteSpace(authenticatedLogin)) scheduleBoard.SuggestedTenant = authenticatedLogin;
+                    scheduleBoard.SuggestedTenant = scheduleBoard.Login ?? "";
                 }
                 focusInformationOnReturn = target == AppScreen.Menu && screen == AppScreen.Information;
                 screen = target;
                 if (target == AppScreen.Entry)
+                {
                     authenticatedLogin = null;
+                    authenticatedRole = null;
+                    scheduleBoard.Login = null;
+                    scheduleBoard.BookingEnabled = false;
+                    scheduleBoard.SuggestedTenant = "";
+                }
                 focusCodeAfterTransition = false;
                 if (target == AppScreen.Login)
                 {

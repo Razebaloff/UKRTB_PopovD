@@ -41,12 +41,12 @@ namespace LP_PopovD_App
             using var c=Open();
             using var q=Cmd(c, """
                 SELECT b.id_booking,b.booking_date,b.slot,sum(z.zone)::int,
-                       CASE WHEN b.id_account=@actor THEN b.tenant ELSE 'Занято' END,b.created_utc
+                       CASE WHEN b.id_account=@actor THEN b.tenant ELSE 'Занято' END,b.created_utc,b.id_account=@actor
                 FROM public.hockey_booking b JOIN public.hockey_booking_zone z USING(id_booking)
                 WHERE z.active AND b.booking_date>=@from AND b.booking_date<@to
                 GROUP BY b.id_booking
                 UNION ALL
-                SELECT md5(d.day::text||':'||g.slot::text||':'||t.zone::text)::uuid,d.day::date,g.slot,t.zone::int,'Занято',now()
+                SELECT md5(d.day::text||':'||g.slot::text||':'||t.zone::text)::uuid,d.day::date,g.slot,t.zone::int,'Занято',now(),false
                 FROM generate_series(CAST(@from AS timestamp),CAST(@to AS timestamp)-interval '1 day',interval '1 day') d(day)
                 CROSS JOIN generate_series(0,10) g(slot)
                 CROSS JOIN public.hockey_zone_tariff t
@@ -61,7 +61,7 @@ namespace LP_PopovD_App
                 """,("actor",actor),("from",DateOnly.FromDateTime(monday)),("to",DateOnly.FromDateTime(monday.AddDays(7))));
             using var r=q.ExecuteReader();
             var rows=new List<TrainingBooking>();
-            while(r.Read()) rows.Add(new(r.GetGuid(0),r.GetFieldValue<DateOnly>(1).ToDateTime(TimeOnly.MinValue),r.GetInt32(2),r.GetInt32(3),r.GetString(4),r.GetDateTime(5)));
+            while(r.Read()) rows.Add(new(r.GetGuid(0),r.GetFieldValue<DateOnly>(1).ToDateTime(TimeOnly.MinValue),r.GetInt32(2),r.GetInt32(3),r.GetString(4),r.GetDateTime(5),r.GetBoolean(6)));
             return rows;
         }
         internal decimal Quote(int zones)
@@ -94,7 +94,7 @@ namespace LP_PopovD_App
             using var q=Cmd(c,"SELECT public.hockey_create_booking(@id,@a,@d,@s,@z,@t)",("id",Guid.NewGuid()),("a",actor.Id),("d",DateOnly.FromDateTime(date)),("s",slot),("z",zones),("t",tenant));
             q.ExecuteNonQuery();
         }
-        internal IReadOnlyList<HockeyOrder> Orders(string login)
+        internal IReadOnlyList<HockeyOrder> Orders(string login, bool ownOnly=false)
         {
             var actor=Actor(login);
             using var c=Open();
@@ -102,7 +102,7 @@ namespace LP_PopovD_App
                 SELECT id_booking,booking_date,slot,zones,tenant,status,price,login,id_account
                 FROM public.hockey_order_report WHERE (@staff OR id_account=@a)
                 ORDER BY booking_date,slot,id_booking
-                """,("staff",actor.Role!="user"),("a",actor.Id));
+                """,("staff",!ownOnly && actor.Role!="user"),("a",actor.Id));
             using var r=q.ExecuteReader();
             var rows=new List<HockeyOrder>();
             while(r.Read()) rows.Add(new(r.GetGuid(0),r.GetFieldValue<DateOnly>(1).ToDateTime(TimeOnly.MinValue),r.GetInt32(2),r.GetInt32(3),r.GetString(4),r.GetString(5),r.GetDecimal(6),r.GetString(7),r.GetInt64(8)));
@@ -111,6 +111,8 @@ namespace LP_PopovD_App
         internal void Change(string login,Guid id,string action,string? tenant=null,decimal? price=null)
         {
             var actor=Actor(login);
+            if(actor.Role=="user"&&(action is not ("edit" or "cancel" or "receive") || price.HasValue))
+                throw new InvalidOperationException("Недостаточно прав для операции.");
             using var c=Open();
             using var q=Cmd(c,"SELECT public.hockey_change_booking(@a,@id,@action,@tenant,@price)",("a",actor.Id),("id",id),("action",action));
             q.Parameters.Add("tenant",NpgsqlDbType.Text).Value=(object?)tenant??DBNull.Value;

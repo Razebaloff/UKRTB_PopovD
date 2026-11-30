@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace LP_PopovD_App
 {
     internal sealed record TrainingBooking(Guid Id, DateTime Date, int Slot, int Zones,
-        string Tenant, DateTime CreatedUtc);
+        string Tenant, DateTime CreatedUtc, bool IsOwn = false);
 
     // Локальный журнал. Одна запись может атомарно занимать обе зоны.
     // Общее серверное расписание не имитируется заранее придуманными бронями.

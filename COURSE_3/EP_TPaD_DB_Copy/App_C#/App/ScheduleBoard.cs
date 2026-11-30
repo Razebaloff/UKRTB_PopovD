@@ -139,6 +139,8 @@ namespace LP_PopovD_App
             }
         }
 
+        private TrainingBooking? SelectedOwnBooking => SelectedBooking is { IsOwn: true } own ? own : null;
+
         private string OccupancySummary()
         {
             if (dataError.Length > 0) return "Данные о занятости недоступны.";
@@ -364,8 +366,8 @@ namespace LP_PopovD_App
                         ActionButton(g, ZoneChoices[i], i == 2 ? "ОБЕ ЗОНЫ" : $"ЗОНА {i + 1}", small,
                             selectedZones == i + 1 ? white : pale, selectedZones == i + 1);
                     bool available = Available(selectedZones);
-                    ActionButton(g, BookButton, available ? "ЗАБРОНИРОВАТЬ" : SelectedBooking != null ? "ПОСМОТРЕТЬ БРОНЬ" : "НЕДОСТУПНО",
-                        medium, available || SelectedBooking != null ? white : muted, false, available);
+                    ActionButton(g, BookButton, available ? "ЗАБРОНИРОВАТЬ" : SelectedOwnBooking != null ? "МОЯ БРОНЬ" : "НЕДОСТУПНО",
+                        medium, available || SelectedOwnBooking != null ? white : muted, false, available);
                 }
                 Label(g, dataError.Length > 0 ? dataError : message.Length > 0 ? message :
                     bookingEnabled ? "ЗАКАЗЫ СОХРАНЯЮТСЯ В БАЗЕ ДАННЫХ." :
@@ -403,11 +405,11 @@ namespace LP_PopovD_App
             if (!bookingEnabled) return;
             Reload(); // Повторно читаем перед выбором, а запись проверяет конфликт под блокировкой.
             if (Login == null || dataError.Length > 0) return;
-            if (SelectedBooking != null)
+            if (SelectedOwnBooking is { } own)
             {
-                message = "Зона занята. Свои заказы можно открыть в профиле.";
-                SelectionChanged();
-                return;
+                try { using var orders=new OrdersForm(Login, selectedOrder:own.Id); orders.ShowDialog(FindForm()); }
+                catch(Exception error){message=HockeyRepository.Error(error);}
+                Reload(); SelectionChanged(); return;
             }
             if (!Available(selectedZones)) return;
             try
@@ -415,11 +417,21 @@ namespace LP_PopovD_App
                 var actor=bookings.Actor(Login);
                 if (actor.Last.Length == 0 || actor.First.Length == 0)
                 {
-                    using var profile=new OrdersForm(Login);
-                    profile.ShowDialog(FindForm());
-                    return;
+                    if(actor.Role=="user")
+                    {
+                        using var profile=new UserProfileForm(Login);
+                        if(profile.ShowDialog(FindForm())!=DialogResult.OK)return;
+                    }
+                    else
+                    {
+                        using var profile=new OrdersForm(Login);
+                        profile.ShowDialog(FindForm());
+                    }
+                    actor=bookings.Actor(Login);
+                    if(actor.Last.Length==0||actor.First.Length==0)return;
                 }
-                using TrainingBookingDialog dialog = new(SelectedDate, TrainingSchedule.Slots[selectedSlot], selectedZones, SuggestedTenant, bookings.Quote(selectedZones));
+                string tenant = actor.Role=="user" && (string.IsNullOrWhiteSpace(SuggestedTenant)||SuggestedTenant==Login) ? (actor.Last+" "+actor.First).Trim() : SuggestedTenant;
+                using TrainingBookingDialog dialog = new(SelectedDate, TrainingSchedule.Slots[selectedSlot], selectedZones, tenant, bookings.Quote(selectedZones));
                 if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
                 bookings.Book(Login,SelectedDate,selectedSlot,selectedZones,dialog.Tenant);
                 SuggestedTenant = dialog.Tenant;
@@ -515,7 +527,7 @@ namespace LP_PopovD_App
             if (bookingEnabled)
             {
                 foreach (RectangleF area in ZoneChoices) if (area.Contains(point)) return area;
-                if (BookButton.Contains(point) && (Available(selectedZones) || SelectedBooking != null)) return BookButton;
+                if (BookButton.Contains(point) && (Available(selectedZones) || SelectedOwnBooking != null)) return BookButton;
             }
             return RectangleF.Empty;
         }
