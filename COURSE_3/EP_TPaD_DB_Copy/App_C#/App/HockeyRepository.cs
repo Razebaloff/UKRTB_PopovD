@@ -47,7 +47,7 @@ namespace LP_PopovD_App
                 GROUP BY b.id_booking
                 UNION ALL
                 SELECT md5(d.day::text||':'||g.slot::text||':'||t.zone::text)::uuid,d.day::date,g.slot,t.zone::int,'Занято',now()
-                FROM generate_series(@from::date,@to::date-1,interval '1 day') d(day)
+                FROM generate_series(CAST(@from AS timestamp),CAST(@to AS timestamp)-interval '1 day',interval '1 day') d(day)
                 CROSS JOIN generate_series(0,10) g(slot)
                 CROSS JOIN public.hockey_zone_tariff t
                 WHERE EXISTS(

@@ -212,9 +212,8 @@ namespace LP_PopovD_App
 
         private PendingCode? pending;
         private DateTimeOffset lastSent;
-        // Временный режим прототипа: письмо НЕ отправляется, а любое
-        // непустое значение поля кода подходит для регистрации и входа.
-        // Реальную SMTP-проверку можно вернуть, переключив режим явно.
+        // В рабочем приложении OTP обязателен. Деморежим разрешён только
+        // при явном включении в изолированных тестах.
         internal const bool DemoVerificationEnabled = false;
 
         private readonly HockeyUserDatabase database;
