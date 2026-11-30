@@ -3,26 +3,33 @@ using System.Security.Cryptography;
 using System.Text;
 using MailKit.Security;
 using Microsoft.Data.Sqlite;
+using Npgsql;
+using System.Data.Common;
 using MimeKit;
 
 namespace LP_PopovD_App
 {
     internal enum EmailCodePurpose { Registration, Login }
 
-    // Данные пользователя сохраняются ЛОКАЛЬНО в SQLite, не в исходники.
+    // PostgreSQL используется в приложении; SQLite только для изолированных тестов с явным путём.
     // Пароль хранится только как PBKDF2-HMAC-SHA256 с индивидуальной солью.
     internal sealed class HockeyUserDatabase
     {
-        private const int Iterations = 310_000;
+        private const int Iterations = 600_000;
         private readonly string connectionString;
+        private readonly bool sqlite;
 
         internal string DatabasePath { get; }
 
         internal HockeyUserDatabase(string? databasePath = null)
         {
-            DatabasePath = databasePath ?? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "TerritoriyaHokkeya", "users.db");
+            sqlite = databasePath != null;
+            DatabasePath = databasePath ?? string.Empty;
+            if (!sqlite)
+            {
+                connectionString = Environment.GetEnvironmentVariable("HOCKEY_DB_CONNECTION") ?? string.Empty;
+                return;
+            }
             string? folder = Path.GetDirectoryName(DatabasePath);
             if (folder != null) Directory.CreateDirectory(folder);
             connectionString = new SqliteConnectionStringBuilder
@@ -33,13 +40,16 @@ namespace LP_PopovD_App
             }.ToString();
         }
 
-        private async Task<SqliteConnection> OpenAsync()
+        private async Task<DbConnection> OpenAsync()
         {
-            SqliteConnection connection = new(connectionString);
+            if (!sqlite && string.IsNullOrWhiteSpace(connectionString))
+                throw new InvalidOperationException("Подключение PostgreSQL не настроено. Укажите HOCKEY_DB_CONNECTION.");
+            DbConnection connection = sqlite ? new SqliteConnection(connectionString) : new NpgsqlConnection(connectionString);
             try
             {
                 await connection.OpenAsync();
-                using SqliteCommand init = connection.CreateCommand();
+                if (!sqlite) return connection;
+                using DbCommand init = connection.CreateCommand();
                 init.CommandText = """
                     CREATE TABLE IF NOT EXISTS Users (
                         Id INTEGER PRIMARY KEY,
@@ -61,13 +71,22 @@ namespace LP_PopovD_App
             }
         }
 
+        private static void Bind(DbCommand command, string name, object value)
+        {
+            DbParameter parameter = command.CreateParameter();
+            parameter.ParameterName = name;
+            parameter.Value = value;
+            command.Parameters.Add(parameter);
+        }
+
         internal async Task<bool> ExistsAsync(string login, string email)
         {
-            await using SqliteConnection db = await OpenAsync();
-            await using SqliteCommand command = db.CreateCommand();
-            command.CommandText = "SELECT EXISTS(SELECT 1 FROM Users WHERE Login = $login OR Email = $email)";
-            command.Parameters.AddWithValue("$login", login.Trim());
-            command.Parameters.AddWithValue("$email", email.Trim());
+            await using DbConnection db = await OpenAsync();
+            await using DbCommand command = db.CreateCommand();
+            command.CommandText = sqlite ? "SELECT EXISTS(SELECT 1 FROM Users WHERE Login = @login OR Email = @email)" :
+                "SELECT EXISTS(SELECT 1 FROM public.hockey_account WHERE lower(login) = lower(@login) OR lower(email) = lower(@email))";
+            Bind(command, "login", login.Trim());
+            Bind(command, "email", email.Trim());
             return Convert.ToInt32(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture) == 1;
         }
 
@@ -80,14 +99,12 @@ namespace LP_PopovD_App
 
         internal async Task<string?> VerifyLoginAsync(string login, string password)
         {
-            await using SqliteConnection db = await OpenAsync();
-            await using SqliteCommand command = db.CreateCommand();
-            command.CommandText = """
-                SELECT Email, PasswordSalt, PasswordHash, PasswordIterations
-                FROM Users WHERE Login = $login LIMIT 1
-                """;
-            command.Parameters.AddWithValue("$login", login.Trim());
-            await using SqliteDataReader row = await command.ExecuteReaderAsync();
+            await using DbConnection db = await OpenAsync();
+            await using DbCommand command = db.CreateCommand();
+            command.CommandText = sqlite ? "SELECT Email, PasswordSalt, PasswordHash, PasswordIterations FROM Users WHERE Login = @login LIMIT 1" :
+                "SELECT email, password_salt, password_hash, password_iterations FROM public.hockey_account WHERE lower(login) = lower(@login) LIMIT 1";
+            Bind(command, "login", login.Trim());
+            await using DbDataReader row = await command.ExecuteReaderAsync();
             if (!await row.ReadAsync()) return null;
             string email = row.GetString(0);
             byte[] salt = (byte[])row.GetValue(1);
@@ -104,20 +121,18 @@ namespace LP_PopovD_App
 
         internal async Task InsertAsync(string login, string email, byte[] salt, byte[] hash, int iterations)
         {
-            await using SqliteConnection db = await OpenAsync();
-            await using SqliteCommand command = db.CreateCommand();
-            command.CommandText = """
-                INSERT INTO Users(Login, Email, PasswordSalt, PasswordHash, PasswordIterations, RegisteredUtc)
-                VALUES ($login, $email, $salt, $hash, $iterations, $time);
-                """;
-            command.Parameters.AddWithValue("$login", login.Trim());
-            command.Parameters.AddWithValue("$email", email.Trim());
-            command.Parameters.AddWithValue("$salt", salt);
-            command.Parameters.AddWithValue("$hash", hash);
-            command.Parameters.AddWithValue("$iterations", iterations);
-            command.Parameters.AddWithValue("$time", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            await using DbConnection db = await OpenAsync();
+            await using DbCommand command = db.CreateCommand();
+            command.CommandText = sqlite ? "INSERT INTO Users(Login, Email, PasswordSalt, PasswordHash, PasswordIterations, RegisteredUtc) VALUES (@login, @email, @salt, @hash, @iterations, @time)" :
+                "INSERT INTO public.hockey_account(login,email,password_salt,password_hash,password_iterations) VALUES (@login,@email,@salt,@hash,@iterations)";
+            Bind(command, "login", login.Trim());
+            Bind(command, "email", email.Trim());
+            Bind(command, "salt", salt);
+            Bind(command, "hash", hash);
+            Bind(command, "iterations", iterations);
+            if (sqlite) Bind(command, "time", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
             try { await command.ExecuteNonQueryAsync(); }
-            catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+            catch (DbException ex) when (ex is SqliteException { SqliteErrorCode: 19 } || ex is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
             {
                 throw new InvalidOperationException("Логин или электронная почта уже зарегистрированы.", ex);
             }
@@ -200,7 +215,7 @@ namespace LP_PopovD_App
         // Временный режим прототипа: письмо НЕ отправляется, а любое
         // непустое значение поля кода подходит для регистрации и входа.
         // Реальную SMTP-проверку можно вернуть, переключив режим явно.
-        internal const bool DemoVerificationEnabled = true;
+        internal const bool DemoVerificationEnabled = false;
 
         private readonly HockeyUserDatabase database;
         private readonly Func<string, string, EmailCodePurpose, Task> deliver;
@@ -282,7 +297,7 @@ namespace LP_PopovD_App
 
         // Временный сценарий входа из прототипа: пользователь может
         // ввести произвольный логин и пароль. База при этом НЕ меняется,
-        // реальные регистрации по-прежнему записываются только в SQLite.
+        // в рабочем приложении данный режим отключён.
         internal Task RequestDemoLoginAsync(string login)
         {
             if (!demoCodeMode)

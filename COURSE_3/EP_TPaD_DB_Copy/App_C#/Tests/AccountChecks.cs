@@ -86,7 +86,7 @@ try
         unexpectedDeliveries++;
         return Task.CompletedTask;
     }
-    HockeyAccountService demoRegistration = new(db, NoMail);
+    HockeyAccountService demoRegistration = new(db, NoMail, demoCodeMode: true);
     await demoRegistration.RequestRegistrationAsync(
         "DemoHockey", "demo-strong-password", "demo@example.com");
     Check(demoRegistration.RegistrationCodeRequested,
@@ -105,7 +105,7 @@ try
         "Demo registration persists account after arbitrary code");
     Check(!demoRegistration.RegistrationCodeRequested, "Demo registration step consumed");
 
-    HockeyAccountService demoLogin = new(db, NoMail);
+    HockeyAccountService demoLogin = new(db, NoMail, demoCodeMode: true);
     try
     {
         await demoLogin.RequestLoginAsync("DemoHockey", "incorrect");
@@ -121,7 +121,7 @@ try
 
     // Старый режим входа из макета: произвольный логин, пароль и
     // формальный код. Регистрация с SQLite при этом остаётся настоящей.
-    HockeyAccountService guestLogin = new(db, NoMail);
+    HockeyAccountService guestLogin = new(db, NoMail, demoCodeMode: true);
     Check(await db.VerifyLoginAsync("RandomGuest", "any-pass") == null,
         "Произвольный логин отсутствует в базе до демонстрационного входа");
     await guestLogin.RequestDemoLoginAsync("RandomGuest");

@@ -38,7 +38,7 @@ namespace LP_PopovD_App
         private bool successRemember, successFromRegistration;
         private string? authenticatedLogin;
         // Имя вошедшего пользователя хранится в памяти текущей сессии.
-        // Регистрация устанавливает его после записи аккаунта в SQLite.
+        // Регистрация устанавливает его после записи аккаунта в PostgreSQL.
         internal string? AuthenticatedLogin => authenticatedLogin;
 
         private AppScreen BackTarget => screen switch
@@ -94,7 +94,7 @@ namespace LP_PopovD_App
             loginInput = new CapsuleInput("Логин", "ВВЕДИТЕ ЛОГИН") { TabIndex = 0 };
             passwordInput = new CapsuleInput("Пароль", "ВВЕДИТЕ ПАРОЛЬ", password: true, maxLength: 128) { TabIndex = 1 };
             emailInput = new CapsuleInput("Электронная почта", "ВВЕДИТЕ ЭЛЕКТРОННУЮ ПОЧТУ", maxLength: 254) { TabIndex = 2 };
-            codeInput = new CapsuleInput("Демонстрационный код", "ВВЕДИТЕ ЛЮБОЙ КОД", maxLength: 128) { TabIndex = 2 };
+            codeInput = new CapsuleInput("Код подтверждения", "ВВЕДИТЕ КОД", maxLength: 6) { TabIndex = 2 };
             rememberCheck = new RememberCheckBox { TabIndex = 3 };
             submitButton = new CapsuleButton { Primary = true, TabIndex = 4 };
             backButton = new CapsuleButton(crackOnHover: true)
@@ -855,21 +855,20 @@ namespace LP_PopovD_App
                 {
                     if (!accounts.RegistrationCodeRequested)
                     {
-                        // Демо: открываем поле после проверки данных, но не
-                        // отправляем письмо. SQLite при этом остаётся реальной.
+                        // Реальное подтверждение адреса электронной почты.
                         Bitmap? next = await cache.GetAsync(new(AppScreen.Registration, true));
                         Bitmap? cleanSurface = await cache.GetAsync(new(AppScreen.Registration, true, true));
                         if (next == null || cleanSurface == null || cache != surfaces || IsDisposed || Disposing) return;
-                        authStatus = "Демо: открываем поле кода без отправки письма.";
+                        authStatus = "Отправляем код подтверждения…";
                         Invalidate(true);
                         await accounts.RequestRegistrationAsync(
                             loginInput.Value.Trim(), passwordInput.Value, emailInput.Value.Trim());
-                        authStatus = "Письмо не отправляется. Введите любой код.";
+                        authStatus = "Код отправлен на электронную почту.";
                         BeginVerificationReveal(next, cleanSurface, registration: true);
                     }
                     else if (string.IsNullOrWhiteSpace(codeInput.Value))
                     {
-                        authStatus = "Введите любое непустое значение кода.";
+                        authStatus = "Введите код подтверждения из письма.";
                         codeInput.FocusInput();
                         Invalidate(true);
                     }
@@ -878,7 +877,7 @@ namespace LP_PopovD_App
                         // Точно такая же завершающая анимация, что и
                         // при входе: рассеивание четырёх полей, снег,
                         // фамилия на майке и переход сразу в Menu.
-                        // Изображения готовим ДО записи в SQLite, чтобы
+                        // Изображения готовим ДО записи в PostgreSQL, чтобы
                         // после успешного INSERT не зависеть от рендера.
                         Bitmap? cleanSurface = await cache.GetAsync(
                             new(AppScreen.Registration, true, true));
@@ -894,22 +893,16 @@ namespace LP_PopovD_App
                     Bitmap? next = await cache.GetAsync(new(AppScreen.Login, true));
                     Bitmap? cleanSurface = await cache.GetAsync(new(AppScreen.Login, true, true));
                     if (next == null || cleanSurface == null || cache != surfaces || IsDisposed || Disposing) return;
-                    authStatus = HockeyAccountService.DemoVerificationEnabled
-                        ? "Открываем поле демонстрационного кода…" : "Проверяем логин и пароль…";
+                    authStatus = "Проверяем логин и пароль…";
                     Invalidate(true);
-                    // Деморежим входа: принимаем любые непустые логин и
-                    // пароль, даже если их нет в базе пользователей.
-                    if (HockeyAccountService.DemoVerificationEnabled)
-                        await accounts.RequestDemoLoginAsync(loginInput.Value.Trim());
-                    else
-                        await accounts.RequestLoginAsync(loginInput.Value.Trim(), passwordInput.Value);
+                    await accounts.RequestLoginAsync(loginInput.Value.Trim(), passwordInput.Value);
                     loginFlow.RequestCode();
-                    authStatus = "Демо: письмо не отправляется. Введите любой код.";
+                    authStatus = "Код отправлен на электронную почту.";
                     BeginVerificationReveal(next, cleanSurface, registration: false);
                 }
                 else if (string.IsNullOrWhiteSpace(codeInput.Value))
                 {
-                    authStatus = "Введите любое непустое значение кода.";
+                    authStatus = "Введите код подтверждения из письма.";
                     codeInput.FocusInput();
                     Invalidate(true);
                 }
@@ -972,7 +965,7 @@ namespace LP_PopovD_App
             }
 
             // Если рендер анимации недоступен, регистрация уже
-            // завершилась в SQLite: не требуем зарегистрироваться снова.
+            // завершилась в PostgreSQL: не требуем зарегистрироваться снова.
             if (registrationStored && loginSuccess == null &&
                 cache == surfaces && !IsDisposed && !Disposing)
             {
@@ -1092,7 +1085,7 @@ namespace LP_PopovD_App
                 if (stickAnimation.Active) { CancelButtonAnimation(); ShowScreenControls(); Invalidate(true); }
                 else if (loginSuccess != null)
                 {
-                    // Регистрация уже записана в SQLite: Esc ускоряет
+                    // Регистрация уже записана в PostgreSQL: Esc ускоряет
                     // завершение анимации, но не отменяет автоматический вход.
                     if (successFromRegistration) CompleteLoginAnimation();
                     else { CancelLoginAnimation(); ShowScreenControls(); codeInput.FocusInput(); Invalidate(true); }
