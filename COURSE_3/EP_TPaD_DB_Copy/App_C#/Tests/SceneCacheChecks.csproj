@@ -18,6 +18,7 @@
     <Compile Include="../App/HockeyModels.cs" />
     <Compile Include="../App/HockeyRepository.cs" />
     <Compile Include="../App/OrdersForm.cs" />
+    <Compile Include="../App/UserProfileForm.cs" />
     <Compile Include="../App/RolesForm.cs" />
     <Compile Include="../App/OrderExcel.cs" />
     <Compile Include="../App/ScheduleBoard.cs" />
