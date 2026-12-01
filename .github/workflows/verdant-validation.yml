@@ -1,0 +1,30 @@
+name: Verdant Guard validation
+on:
+  push:
+    branches: [game/verdant-combat-overhaul]
+    paths:
+      - 'COURSE_3/EP_TPaD_DB_Copy/FUN-IT IS NOT NEEDED/**'
+      - '.github/workflows/verdant-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: 'COURSE_3/EP_TPaD_DB_Copy/FUN-IT IS NOT NEEDED'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Run gameplay checks
+        run: dotnet run --project Verdant.Checks -c Release
+      - name: Publish Windows game
+        run: dotnet publish Verdant.Game -c Release -r win-x64 --self-contained false -o "${{ runner.temp }}/VerdantGuard"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VerdantGuard-win-x64
+          path: '${{ runner.temp }}/VerdantGuard'
