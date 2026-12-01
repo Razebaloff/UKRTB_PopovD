@@ -227,20 +227,18 @@ namespace LP_PopovD_App
                 if(string.IsNullOrWhiteSpace(tenant.Text)||tenant.Text.Any(char.IsControl))
                 {errorLabel.Text="Укажите арендатора (1–80 символов).";errors.SetError(tenant,errorLabel.Text);tenant.Focus();return;}
                 newPrice=null;
-                if(initialRole=="administrator"&&price.Text.Trim()!=initialPrice)
+                if(initialRole=="administrator")
                 {
-                    if(!OrderPriceInput.TryParse(price.Text,out decimal parsed,out string error))
-                    {errorLabel.Text=error;errors.SetError(price,error);price.Focus();return;}
-                    newPrice=parsed;
+                    if(!OrderPriceInput.TryParse(price.Text,out decimal parsed,out string parseError))
+                    {errorLabel.Text=parseError;errors.SetError(price,parseError);price.Focus();return;}
+                    if(price.Text.Trim()!=initialPrice)newPrice=parsed;
                 }
-                else if(initialRole=="administrator"&&!OrderPriceInput.TryParse(price.Text,out _,out string error))
-                {errorLabel.Text=error;errors.SetError(price,error);price.Focus();return;}
                 try
                 {
                     db.Change(login,x.Id,"edit",tenant.Text.Trim(),newPrice);
                     d.DialogResult=DialogResult.OK;
                 }
-                catch(Exception error){errorLabel.Text=HockeyRepository.Error(error);}
+                catch(Exception saveError){errorLabel.Text=HockeyRepository.Error(saveError);}
             };
             var buttons=new FlowLayoutPanel{AutoSize=true};buttons.Controls.Add(save);buttons.Controls.Add(cancel);panel.Controls.Add(buttons);d.AcceptButton=save;d.CancelButton=cancel;d.Controls.Add(panel);
             if(d.ShowDialog(this)!=DialogResult.OK)return;
