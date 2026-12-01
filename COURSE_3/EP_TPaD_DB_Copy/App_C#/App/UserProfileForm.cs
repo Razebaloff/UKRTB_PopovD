@@ -6,10 +6,10 @@ namespace LP_PopovD_App
         private readonly TextBox last = new(){MaxLength=100, Dock=DockStyle.Fill};
         private readonly TextBox first = new(){MaxLength=100, Dock=DockStyle.Fill};
         private readonly TextBox middle = new(){MaxLength=100, Dock=DockStyle.Fill};
-        internal UserProfileForm(string login, string expectedRole="user", bool required=false)
+        internal UserProfileForm(string login, string expectedRole="user", bool required=false, HockeyActor? initialActor=null)
         {
             var db=new HockeyRepository();
-            var actor=db.Actor(login);
+            var actor=initialActor ?? db.Actor(login);
             if(actor.Role!=expectedRole)throw new InvalidOperationException("Роль изменилась. Войдите заново.");
             Text="Территория хоккея — личный профиль";
             StartPosition=FormStartPosition.CenterParent; ShowInTaskbar=false;
@@ -38,15 +38,25 @@ namespace LP_PopovD_App
             var cancel=new Button{Text=required?"Отменить вход":"Закрыть",AutoSize=true,DialogResult=DialogResult.Cancel,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(26,87,123),ForeColor=ForeColor};
             var actions=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};
             actions.Controls.Add(save);actions.Controls.Add(cancel);layout.Controls.Add(actions,0,7);layout.SetColumnSpan(actions,2);
-            save.Click+=(_,_)=>{
+            bool saving=false;
+            FormClosing+=(_,e)=>{if(saving && e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
+            save.Click+=async (_,_)=>{
+                if(saving)return;
                 if(string.IsNullOrWhiteSpace(last.Text)||string.IsNullOrWhiteSpace(first.Text)){note.Text="Фамилия и имя обязательны.";return;}
+                string l=last.Text.Trim(), f=first.Text.Trim(), m=middle.Text.Trim();
+                saving=true;save.Enabled=cancel.Enabled=last.Enabled=first.Enabled=middle.Enabled=false;
                 try
                 {
-                    if(db.Actor(login).Role!=expectedRole)throw new InvalidOperationException("Роль изменилась. Войдите заново.");
-                    db.Profile(login,last.Text.Trim(),first.Text.Trim(),middle.Text.Trim());
-                    DialogResult=DialogResult.OK;
+                    await Task.Run(()=>db.Profile(login,l,f,m,expectedRole));
+                    saving=false;
+                    if(!IsDisposed&&!Disposing)DialogResult=DialogResult.OK;
                 }
-                catch(Exception error){MessageBox.Show(this,HockeyRepository.Error(error),"Профиль",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+                catch(Exception error){if(!IsDisposed&&!Disposing)MessageBox.Show(this,HockeyRepository.Error(error),"Профиль",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+                finally
+                {
+                    saving=false;
+                    if(!IsDisposed&&!Disposing)save.Enabled=cancel.Enabled=last.Enabled=first.Enabled=middle.Enabled=true;
+                }
             };
             Controls.Add(layout);AcceptButton=save;CancelButton=cancel;
         }

@@ -8,16 +8,39 @@ namespace LP_PopovD_App
             var db=new HockeyRepository();
             Text="Территория хоккея — учётные записи";Size=new Size(780,480);StartPosition=FormStartPosition.CenterParent;
             BackColor=Color.FromArgb(12,34,57);ForeColor=Color.White;Font=new Font("Segoe UI",10);
-            var grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,RowHeadersVisible=false,BackgroundColor=Color.FromArgb(226,242,251)};
+            var grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,RowHeadersVisible=false,VirtualMode=true,BackgroundColor=Color.FromArgb(226,242,251)};
             grid.DefaultCellStyle.ForeColor=Color.FromArgb(12,34,57);
             grid.Columns.Add("id","ID");grid.Columns.Add("login","Логин");grid.Columns.Add("role","Роль");
-            void Reload(){var rows=db.Accounts(login);grid.Rows.Clear();foreach(var a in rows)grid.Rows.Add(a.Id,a.Login,a.Role);}
+            IReadOnlyList<RoleAccount> rows=Array.Empty<RoleAccount>();
+            grid.CellValueNeeded+=(_,e)=>{
+                if(e.RowIndex<0||e.RowIndex>=rows.Count)return;
+                var a=rows[e.RowIndex];
+                e.Value=e.ColumnIndex switch {0=>(object)a.Id,1=>a.Login,2=>a.Role,_=>null};
+            };
             var panel=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=72,Padding=new Padding(8)};
             var refresh=new Button{Text="Обновить",AutoSize=true,ForeColor=Color.Black};
-            refresh.Click+=(_,_)=>{try{Reload();}catch(Exception e){grid.Rows.Clear();MessageBox.Show(this,HockeyRepository.Error(e));}};
+            bool loading=false;
+            async Task ReloadAsync()
+            {
+                if(loading)return;
+                loading=true;refresh.Enabled=false;
+                try
+                {
+                    var next=await Task.Run(()=>db.Accounts(login));
+                    if(IsDisposed||Disposing)return;
+                    rows=next;grid.RowCount=rows.Count;grid.Invalidate();
+                }
+                catch(Exception e)
+                {
+                    if(!IsDisposed&&!Disposing){rows=Array.Empty<RoleAccount>();grid.RowCount=0;MessageBox.Show(this,HockeyRepository.Error(e));}
+                }
+                finally{loading=false;if(!IsDisposed&&!Disposing)refresh.Enabled=true;}
+            }
+            refresh.Click+=async (_,_)=>await ReloadAsync();
+            Shown+=async (_,_)=>await ReloadAsync();
             var close=new Button{Text="Закрыть",AutoSize=true,ForeColor=Color.Black};close.Click+=(_,_)=>Close();
             panel.Controls.Add(refresh);panel.Controls.Add(close);panel.Controls.Add(new Label{Text="Назначение ролей — только системным администратором.",AutoSize=true});
-            Controls.Add(grid);Controls.Add(panel);Reload();
+            Controls.Add(grid);Controls.Add(panel);
         }
     }
 }

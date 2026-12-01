@@ -30,7 +30,7 @@ namespace LP_PopovD_App
         private readonly HockeyAccountService accounts = new(demoCodeMode: LocalDemoVerification);
         private readonly RememberedLoginStore preferences = new();
         private LoginSuccessFrames? loginSuccess;
-        private bool successPreparing, finishSuccessRequested;
+        private bool successPreparing;
         private VerificationRevealDrawing? verificationReveal;
         private TitleGlowDrawing? titleGlow;
         private bool titleGlowMenu;
@@ -100,15 +100,8 @@ namespace LP_PopovD_App
             successTimer = new System.Windows.Forms.Timer(components!) { Interval = 15 };
             successTimer.Tick += (_, _) =>
             {
-                if(loginSuccess==null)return;
-                if(successClock.IsRunning)
-                {
-                    float time=finishSuccessRequested?LoginSuccessDrawing.DurationMilliseconds:
-                        Math.Min(LoginSuccessDrawing.DurationMilliseconds,(float)successClock.Elapsed.TotalMilliseconds);
-                    loginSuccess.Request(time);
-                    if(loginSuccess.Finished){CompleteLoginAnimation();return;}
-                }
-                Invalidate();
+                // Таймер только завершает анимацию, а не инициирует рендер.
+                if (loginSuccess?.Finished == true) CompleteLoginAnimation();
             };
             loginInput = new CapsuleInput("Логин", "ВВЕДИТЕ ЛОГИН") { TabIndex = 0 };
             passwordInput = new CapsuleInput("Пароль", "ВВЕДИТЕ ПАРОЛЬ", password: true, maxLength: 128) { TabIndex = 1 };
@@ -271,9 +264,31 @@ namespace LP_PopovD_App
             }
             if (loginSuccess != null)
             {
-                bool first = !successClock.IsRunning;
-                if (first) successClock.Restart();
-                loginSuccess.Draw(e.Graphics);
+                var frames = loginSuccess;
+                if (!successClock.IsRunning)
+                {
+                    successClock.Restart();
+                    int notificationPending = 0;
+                    frames.Start(() =>
+                    {
+                        // Не ставим в очередь несколько уведомлений, если UI занят.
+                        if (Interlocked.Exchange(ref notificationPending, 1) != 0) return;
+                        try
+                        {
+                            BeginInvoke((Action)(() =>
+                            {
+                                Interlocked.Exchange(ref notificationPending, 0);
+                                if (ReferenceEquals(loginSuccess, frames) && !IsDisposed && !Disposing)
+                                    Invalidate();
+                            }));
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            Interlocked.Exchange(ref notificationPending, 0);
+                        }
+                    });
+                }
+                frames.Draw(e.Graphics);
                 return;
             }
             if (stickAnimation.Active && stickBackdrop != null)
@@ -357,16 +372,22 @@ namespace LP_PopovD_App
             finally { if (cache == surfaces) preparingAction = false; }
         }
 
-        private void OpenProfile()
+        private async void OpenProfile()
         {
+            if (Busy) return;
+            var cache = surfaces;
+            preparingAction = true;
             try
             {
-                if (string.IsNullOrWhiteSpace(authenticatedLogin)) throw new InvalidOperationException("Войдите в систему.");
-                using var dialog = new UserProfileForm(authenticatedLogin, expectedRole: authenticatedRole ?? throw new InvalidOperationException("Войдите в систему."));
+                string session = authenticatedLogin ?? throw new InvalidOperationException("Войдите в систему.");
+                string role = authenticatedRole ?? throw new InvalidOperationException("Войдите в систему.");
+                var actor = await Task.Run(() => new HockeyRepository().Actor(session));
+                if (IsDisposed || Disposing || cache != surfaces || authenticatedLogin != session) return;
+                using var dialog = new UserProfileForm(session, role, initialActor: actor);
                 dialog.ShowDialog(this);
             }
-            catch (Exception error) { MessageBox.Show(this,HockeyRepository.Error(error),"Профиль",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
-            finally { ShowScreenControls(); Invalidate(true); }
+            catch (Exception error) { if (!IsDisposed && !Disposing) MessageBox.Show(this,HockeyRepository.Error(error),"Профиль",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+            finally { if (cache == surfaces && !IsDisposed && !Disposing) { preparingAction = false; ShowScreenControls(); Invalidate(true); } }
         }
 
         private void OpenAccounts()
@@ -1028,7 +1049,7 @@ namespace LP_PopovD_App
                         if ((actor.Role is "manager" or "administrator") &&
                             (string.IsNullOrWhiteSpace(actor.Last) || string.IsNullOrWhiteSpace(actor.First)))
                         {
-                            using var profile = new UserProfileForm(actor.Login, actor.Role, required: true);
+                            using var profile = new UserProfileForm(actor.Login, actor.Role, required: true, initialActor: actor);
                             if (profile.ShowDialog(this) != DialogResult.OK)
                                 throw new InvalidOperationException("Для входа заполните служебный профиль. Запросите код заново.");
                         }
@@ -1151,7 +1172,6 @@ namespace LP_PopovD_App
             successFromRegistration = registration;
             HideScreenControls();
             ActiveControl = null;
-            finishSuccessRequested=false;
             successClock.Reset();
             successTimer.Start();
             Invalidate(true);
@@ -1160,7 +1180,7 @@ namespace LP_PopovD_App
         private void CompleteLoginAnimation()
         {
             if (loginSuccess == null) return;
-            if(!loginSuccess.Finished){finishSuccessRequested=true;loginSuccess.Request(LoginSuccessDrawing.DurationMilliseconds);return;}
+            if(!loginSuccess.Finished){loginSuccess.Request(LoginSuccessDrawing.DurationMilliseconds);return;}
             successTimer.Stop(); successClock.Reset();
             Bitmap? final = null;
             try { final = loginSuccess.Snapshot(); }
@@ -1190,7 +1210,7 @@ namespace LP_PopovD_App
             if (successTimer == null) return;
             successTimer.Stop(); successClock.Reset();
             loginSuccess?.Dispose(); loginSuccess = null;
-            successPreparing=false;finishSuccessRequested=false;
+            successPreparing=false;
             successFromRegistration = false;
             loginFlow.CancelAnimation();
         }

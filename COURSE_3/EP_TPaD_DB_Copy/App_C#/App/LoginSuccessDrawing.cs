@@ -708,55 +708,112 @@ namespace LP_PopovD_App
 
 namespace LP_PopovD_App
 {
-    // Один производитель кадров, два буфера. GDI+ не обращается к одному Bitmap
-    // одновременно из UI и рабочего потока; промежуточные устаревшие кадры не ставятся в очередь.
+    // Один непрерывный производитель кадров с монотонным временем.
+    // Два полноразмерных буфера; UI получает только готовые кадры.
     internal sealed class LoginSuccessFrames : IDisposable
     {
-        private readonly object gate=new();
+        private readonly object gate = new();
         private readonly LoginSuccessDrawing drawing;
-        private Bitmap front,back;
-        private bool rendering,disposed,released,failed;
+        private Bitmap front, back;
+        private bool started, rendering, disposed, released, failed, finishSoon;
         private float displayed;
-        internal LoginSuccessFrames(LoginSuccessDrawing drawing,Size size)
+
+        internal LoginSuccessFrames(LoginSuccessDrawing drawing, Size size)
         {
-            this.drawing=drawing;
-            front=drawing.Render(0);
-            try {back=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);back.SetResolution(96,96);}
-            catch{front.Dispose();throw;}
+            this.drawing = drawing;
+            front = drawing.Render(0);
+            try { back = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb); back.SetResolution(96, 96); }
+            catch { front.Dispose(); throw; }
         }
-        internal bool Finished{get{lock(gate)return failed||displayed>=LoginSuccessDrawing.DurationMilliseconds;}}
+
+        internal bool Finished { get { lock (gate) return failed || displayed >= LoginSuccessDrawing.DurationMilliseconds; } }
+
+        internal void Start(Action frameReady)
+        {
+            lock (gate)
+            {
+                if (disposed || started) return;
+                started = rendering = true;
+                _ = Task.Run(() => ProduceAsync(frameReady));
+            }
+        }
+
         internal void Request(float milliseconds)
         {
-            lock(gate)
-            {
-                if(disposed||failed||rendering||milliseconds<=displayed)return;
-                rendering=true;
-                _=Task.Run(()=>RenderFrame(milliseconds));
-            }
+            if (milliseconds < LoginSuccessDrawing.DurationMilliseconds) return;
+            lock (gate) { if (!disposed) finishSoon = true; }
         }
-        private void RenderFrame(float milliseconds)
+
+        private async Task ProduceAsync(Action frameReady)
         {
-            bool ok=false;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1d / 60));
+            int frames = 0;
+            double totalMs = 0, maxMs = 0;
             try
             {
-                using(Graphics g=Graphics.FromImage(back))drawing.Draw(g,milliseconds);
-                ok=true;
-            }
-            catch(Exception e){System.Diagnostics.Debug.WriteLine("Login frame: "+e.GetType().Name);}
-            finally
-            {
-                lock(gate)
+                while (await timer.WaitForNextTickAsync().ConfigureAwait(false))
                 {
-                    rendering=false;
-                    if(disposed)Release();
-                    else if(ok){(front,back)=(back,front);displayed=milliseconds;}
-                    else failed=true;
+                    float time;
+                    lock (gate)
+                    {
+                        if (disposed) break;
+                        time = finishSoon ? LoginSuccessDrawing.DurationMilliseconds :
+                            Math.Min(LoginSuccessDrawing.DurationMilliseconds, (float)clock.Elapsed.TotalMilliseconds);
+                    }
+                    long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                    using (Graphics g = Graphics.FromImage(back)) drawing.Draw(g, time);
+                    double ms = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                    frames++; totalMs += ms; maxMs = Math.Max(maxMs, ms);
+                    lock (gate)
+                    {
+                        if (disposed) break;
+                        (front, back) = (back, front);
+                        displayed = time;
+                    }
+                    frameReady();
+                    if (time >= LoginSuccessDrawing.DurationMilliseconds) break;
                 }
             }
+            catch (Exception e)
+            {
+                System.Diagnostics.Debug.WriteLine("Login frame: " + e.GetType().Name);
+                lock (gate) { if (!disposed) failed = true; }
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    rendering = false;
+                    if (disposed) Release();
+                }
+                System.Diagnostics.Debug.WriteLine($"Login renderer: {frames} frames; mean {totalMs / Math.Max(1, frames):F2} ms; max {maxMs:F2} ms");
+            }
         }
-        internal void Draw(Graphics g){lock(gate){if(!disposed)g.DrawImage(front,new Rectangle(Point.Empty,front.Size),0,0,front.Width,front.Height,GraphicsUnit.Pixel);}}
-        internal Bitmap? Snapshot(){lock(gate){return disposed||failed?null:front.Clone(new Rectangle(Point.Empty,front.Size),PixelFormat.Format32bppPArgb);}}
-        private void Release(){if(released)return;released=true;front.Dispose();back.Dispose();drawing.Dispose();}
-        public void Dispose(){lock(gate){if(disposed)return;disposed=true;if(!rendering)Release();}}
+
+        internal void Draw(Graphics g)
+        {
+            lock (gate)
+                if (!disposed) g.DrawImage(front, new Rectangle(Point.Empty, front.Size), 0, 0, front.Width, front.Height, GraphicsUnit.Pixel);
+        }
+        internal Bitmap? Snapshot()
+        {
+            lock (gate) return disposed || failed ? null : front.Clone(new Rectangle(Point.Empty, front.Size), PixelFormat.Format32bppPArgb);
+        }
+        private void Release()
+        {
+            if (released) return;
+            released = true;
+            front.Dispose(); back.Dispose(); drawing.Dispose();
+        }
+        public void Dispose()
+        {
+            lock (gate)
+            {
+                if (disposed) return;
+                disposed = true;
+                if (!rendering) Release();
+            }
+        }
     }
 }

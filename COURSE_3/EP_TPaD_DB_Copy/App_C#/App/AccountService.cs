@@ -114,17 +114,23 @@ namespace LP_PopovD_App
 
         internal async Task<string?> VerifyLoginAsync(string login, string password)
         {
-            await using DbConnection db = await OpenAsync();
-            await using DbCommand command = db.CreateCommand();
-            command.CommandText = sqlite ? "SELECT Email, PasswordSalt, PasswordHash, PasswordIterations FROM Users WHERE Login = @login LIMIT 1" :
-                "SELECT email, password_salt, password_hash, password_iterations FROM public.hockey_account WHERE lower(login) = lower(@login) LIMIT 1";
-            Bind(command, "login", login.Trim());
-            await using DbDataReader row = await command.ExecuteReaderAsync();
-            if (!await row.ReadAsync()) return null;
-            string email = row.GetString(0);
-            byte[] salt = (byte[])row.GetValue(1);
-            byte[] storedHash = (byte[])row.GetValue(2);
-            int work = row.GetInt32(3);
+            string email;
+            byte[] salt, storedHash;
+            int work;
+            // Возвращаем соединение в пул до затратной проверки PBKDF2.
+            await using (DbConnection db = await OpenAsync())
+            await using (DbCommand command = db.CreateCommand())
+            {
+                command.CommandText = sqlite ? "SELECT Email, PasswordSalt, PasswordHash, PasswordIterations FROM Users WHERE Login = @login LIMIT 1" :
+                    "SELECT email, password_salt, password_hash, password_iterations FROM public.hockey_account WHERE lower(login) = lower(@login) LIMIT 1";
+                Bind(command, "login", login.Trim());
+                await using DbDataReader row = await command.ExecuteReaderAsync();
+                if (!await row.ReadAsync()) return null;
+                email = row.GetString(0);
+                salt = (byte[])row.GetValue(1);
+                storedHash = (byte[])row.GetValue(2);
+                work = row.GetInt32(3);
+            }
             if (work < 100_000 || work > 2_000_000 || storedHash.Length != 32) return null;
             byte[] calculated = await Task.Run(()=>Rfc2898DeriveBytes.Pbkdf2(password, salt, work, HashAlgorithmName.SHA256, 32));
             try
