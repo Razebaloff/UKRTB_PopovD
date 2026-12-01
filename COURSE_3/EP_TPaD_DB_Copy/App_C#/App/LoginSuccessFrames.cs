@@ -52,10 +52,10 @@ namespace LP_PopovD_App
         private byte[] front,back;
         private readonly byte[][] cached;
         private bool started,running,disposed,released,failed,finishSoon;
-        private int published,painted=-1,paintCount,skipped;
-        private readonly List<double> decodeTimes=new(FrameCount),paintGaps=new(FrameCount);
+        private int published,painted=-1,paintCount,skipped,nativeFallbacks;
+        private readonly List<double> decodeTimes=new(FrameCount),paintGaps=new(FrameCount),presentTimes=new(FrameCount);
         private readonly Stopwatch playback=new();
-        private double lastPaint,prepareMs;
+        private double lastPaint,firstPaint,prepareMs;
         private long cacheBytes;
         internal LoginSuccessFrames(LoginSuccessDrawing drawing,Size size,CancellationToken cancel=default)
         {
@@ -84,6 +84,21 @@ namespace LP_PopovD_App
             Decode(0,front);
             prepareMs=preparation.Elapsed.TotalMilliseconds;
         }
+
+        // Только для изолированного теста. Проверка полного RGBA-кадра,
+        // включая альфу и все пиксели фона.
+        internal bool VerifyFrame(LoginSuccessDrawing original,int index)
+        {
+            if(started||disposed)throw new InvalidOperationException("Проверка допустима только до запуска.");
+            if(index<0||index>=FrameCount)throw new ArgumentOutOfRangeException(nameof(index));
+            using Bitmap expected=original.Render(index*1000f/Fps);
+            byte[] reference=new byte[baseline.Length];
+            LoginFramePixels.Read(expected,reference);
+            Decode(index,back);
+            return reference.AsSpan().SequenceEqual(back);
+        }
+        internal double PreparationMilliseconds=>prepareMs;
+        internal double CompressedMiB=>cacheBytes/1048576d;
 
         private void Decode(int index,byte[] target)
         {
@@ -131,6 +146,7 @@ namespace LP_PopovD_App
             // Запасной путь для несовместимого драйвера; разрешение то же.
             if(copied<=0)
             {
+                nativeFallbacks++;
                 using var bitmap=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
                 bitmap.SetResolution(96,96);
                 LoginFramePixels.Write(bitmap,front);
@@ -222,8 +238,12 @@ namespace LP_PopovD_App
             {
                 if(disposed)return;
                 // Ровно одна копия готового кадра без масштабирования.
+                long begin=Stopwatch.GetTimestamp();
                 Present(g);
+                double presentMs=Stopwatch.GetElapsedTime(begin).TotalMilliseconds;
                 if(painted==published)return;
+                presentTimes.Add(presentMs);
+                if(painted<0)firstPaint=playback.Elapsed.TotalMilliseconds;
                 if(painted>=0)
                 {
                     skipped+=Math.Max(0,published-painted-1);
@@ -254,7 +274,10 @@ namespace LP_PopovD_App
                 version="prepared-frames-v2-native",width=size.Width,height=size.Height,
                 targetFps=Fps,expectedFrames=FrameCount,paintedFrames=paintCount,skippedFrames=skipped,
                 preparationMs=prepareMs,compressedMiB=cacheBytes/1048576d,
-                playbackMs=lastPaint,decodeP95Ms=P95(decodeTimes),paintGapP95Ms=P95(paintGaps),
+                utc=DateTimeOffset.UtcNow,
+                playbackMs=lastPaint-firstPaint,decodeP95Ms=P95(decodeTimes),paintGapP95Ms=P95(paintGaps),
+                presentP95Ms=P95(presentTimes),nativeFallbacks,
+                measuredPaintFps=lastPaint>firstPaint?(paintCount-1)*1000d/(lastPaint-firstPaint):0,
                 maxPaintGapMs=paintGaps.Count==0?0:paintGaps.Max(),completed=painted==FrameCount-1&&!failed
             };
             _=Task.Run(()=>

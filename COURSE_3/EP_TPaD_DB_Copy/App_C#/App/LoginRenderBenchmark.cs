@@ -7,6 +7,31 @@ namespace LP_PopovD_App
 {
     internal static class LoginRenderBenchmark
     {
+        internal static void RunPrepared(string path,int width)
+        {
+            if(width<640||width>3840)throw new ArgumentOutOfRangeException(nameof(width));
+            Size size=new(width,width*9/16);
+            var results=new List<object>();
+            bool all=true;
+            foreach(bool registration in new[]{false,true})
+            {
+                var screen=registration?AppScreen.Registration:AppScreen.Login;
+                Bitmap before=new(size.Width,size.Height,PixelFormat.Format32bppPArgb);
+                Bitmap clean=new(size.Width,size.Height,PixelFormat.Format32bppPArgb);
+                before.SetResolution(96,96);clean.SetResolution(96,96);
+                using(Graphics g=Graphics.FromImage(before))SceneDrawing.Draw(g,size,screen,includeControls:true,codeRequested:true);
+                using(Graphics g=Graphics.FromImage(clean))SceneDrawing.Draw(g,size,screen,authPanels:false);
+                using var effect=new LoginSuccessDrawing(size,before,clean,"Тестовый_логин",registration);
+                using var frames=new LoginSuccessFrames(effect,size);
+                int[] indexes={0,1,25,52,72,93,112,130,156};
+                bool exact=indexes.All(i=>frames.VerifyFrame(effect,i));
+                all&=exact;
+                results.Add(new{registration,exact,checkedFrames=indexes.Length,preparationMs=frames.PreparationMilliseconds,compressedMiB=frames.CompressedMiB});
+            }
+            File.WriteAllText(path,JsonSerializer.Serialize(new{width=size.Width,height=size.Height,all,results},new JsonSerializerOptions{WriteIndented=true}));
+            if(!all)throw new InvalidDataException("Проверка точного восстановления кадра не пройдена.");
+        }
+
         internal static void Run(string path,int width)
         {
             if(width<640||width>3840)throw new ArgumentOutOfRangeException(nameof(width));
