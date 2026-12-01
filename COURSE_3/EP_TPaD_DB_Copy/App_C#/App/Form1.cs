@@ -43,6 +43,7 @@ namespace LP_PopovD_App
         private AppScreen scheduleReturnScreen = AppScreen.Entry;
         private string authStatus = "", rememberedLogin = "", successLogin = "";
         private bool successRemember, successFromRegistration;
+        private RegistrationProfile? registrationProfile;
         private string? authenticatedLogin;
         private string? authenticatedRole;
         private readonly CapsuleButton myOrdersButton;
@@ -774,6 +775,14 @@ namespace LP_PopovD_App
             {
                 Bitmap? next = await cache.GetAsync(new(target));
                 if (next == null || cache != surfaces || IsDisposed || Disposing) return;
+                if (target == AppScreen.Registration)
+                {
+                    using var profile = new RegistrationProfileForm();
+                    if (profile.ShowDialog(this) != DialogResult.OK || profile.Profile == null) return;
+                    if (cache != surfaces || IsDisposed || Disposing) return;
+                    registrationProfile = profile.Profile;
+                }
+                else registrationProfile = null;
                 if (target == AppScreen.Menu)
                     authenticatedRole = new HockeyRepository().Actor(authenticatedLogin).Role;
                 before ??= CaptureScreen();
@@ -916,7 +925,8 @@ namespace LP_PopovD_App
                         authStatus = "Отправляем код подтверждения…";
                         Invalidate(true);
                         await accounts.RequestRegistrationAsync(
-                            loginInput.Value.Trim(), passwordInput.Value, emailInput.Value.Trim());
+                            loginInput.Value.Trim(), passwordInput.Value, emailInput.Value.Trim(),
+                            registrationProfile ?? throw new InvalidOperationException("Сначала заполните профиль. Вернитесь к началу регистрации."));
                         authStatus = LocalDemoVerification ? "ДЕМО: введите любой непустой код." : "Код отправлен на электронную почту.";
                         BeginVerificationReveal(next, cleanSurface, registration: true);
                     }
@@ -939,6 +949,7 @@ namespace LP_PopovD_App
                         if (cleanSurface == null || cache != surfaces || IsDisposed || Disposing) return;
                         await accounts.CompleteRegistrationAsync(codeInput.Value.Trim());
                         registrationStored = true;
+                        registrationProfile = null;
                         StartSuccessAnimation(cleanSurface, registration: true);
                     }
                 }

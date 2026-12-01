@@ -26,7 +26,15 @@ try
 
     HockeyAccountService registration = new(db, Deliver, demoCodeMode: false);
     Check(!registration.RegistrationCodeRequested, "No code requested initially");
-    await registration.RequestRegistrationAsync("HockeyPlayer", "strong-password-0123", "player@example.com");
+    var profile = new RegistrationProfile(" Иванов ", " Иван ", "Иванович");
+    try
+    {
+        await registration.RequestRegistrationAsync("EmptyProfile", "strong-password-0123", "empty@example.com", new RegistrationProfile(" ", "Иван", ""));
+        throw new Exception("Empty profile accepted");
+    }
+    catch (InvalidOperationException) { tests++; }
+    Check(!registration.RegistrationCodeRequested && delivered == null, "Incomplete profile rejected before OTP");
+    await registration.RequestRegistrationAsync("HockeyPlayer", "strong-password-0123", "player@example.com", profile);
     Check(registration.RegistrationCodeRequested, "Registration code requested");
     Check(deliveredTo == "player@example.com" && delivered?.Length == 6 &&
         delivered.All(char.IsAsciiDigit) && lastPurpose == EmailCodePurpose.Registration,
@@ -43,6 +51,13 @@ try
     Check(!registration.RegistrationCodeRequested, "OTP consumed");
     Check(await db.VerifyLoginAsync("HockeyPlayer", "strong-password-0123") == "player@example.com",
         "Verified registration stored in SQLite");
+    using (var verify = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + path))
+    {
+        verify.Open(); using var cmd = verify.CreateCommand();
+        cmd.CommandText = "SELECT LastName, FirstName, MiddleName FROM Users WHERE Login = 'HockeyPlayer'";
+        using var row = cmd.ExecuteReader();
+        Check(row.Read() && row.GetString(0) == "Иванов" && row.GetString(1) == "Иван" && row.GetString(2) == "Иванович", "Profile saved atomically with account");
+    }
     Check(await db.VerifyLoginAsync("HockeyPlayer", "wrong-password") == null,
         "Wrong password rejected");
     Check(await db.VerifyLoginAsync("hockeyplayer", "strong-password-0123") == "player@example.com",
@@ -54,7 +69,7 @@ try
     HockeyAccountService second = new(db, Deliver, demoCodeMode: false);
     try
     {
-        await second.RequestRegistrationAsync("HOCKEYPLAYER", "some-other-password", "different@example.com");
+        await second.RequestRegistrationAsync("HOCKEYPLAYER", "some-other-password", "different@example.com", profile);
         throw new Exception("Duplicate login accepted");
     }
     catch (InvalidOperationException) { tests++; }
@@ -88,7 +103,7 @@ try
     }
     HockeyAccountService demoRegistration = new(db, NoMail, demoCodeMode: true);
     await demoRegistration.RequestRegistrationAsync(
-        "DemoHockey", "demo-strong-password", "demo@example.com");
+        "DemoHockey", "demo-strong-password", "demo@example.com", new RegistrationProfile("Петров", "Пётр", ""));
     Check(demoRegistration.RegistrationCodeRequested,
         "Demo registration opens code step without email");
     Check(unexpectedDeliveries == 0, "Demo never sends email");

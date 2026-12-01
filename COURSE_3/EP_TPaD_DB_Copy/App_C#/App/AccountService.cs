@@ -11,6 +11,17 @@ namespace LP_PopovD_App
 {
     internal enum EmailCodePurpose { Registration, Login }
 
+    internal sealed record RegistrationProfile(string Last, string First, string Middle)
+    {
+        internal RegistrationProfile Validated()
+        {
+            var profile = new RegistrationProfile(Last.Trim(), First.Trim(), Middle.Trim());
+            if (profile.Last.Length is < 1 or > 100 || profile.First.Length is < 1 or > 100 || profile.Middle.Length > 100)
+                throw new InvalidOperationException("Введите фамилию и имя (до 100 символов); отчество необязательно.");
+            return profile;
+        }
+    }
+
     // PostgreSQL используется в приложении; SQLite только для изолированных тестов с явным путём.
     // Пароль хранится только как PBKDF2-HMAC-SHA256 с индивидуальной солью.
     internal sealed class HockeyUserDatabase
@@ -58,7 +69,10 @@ namespace LP_PopovD_App
                         PasswordSalt BLOB NOT NULL,
                         PasswordHash BLOB NOT NULL,
                         PasswordIterations INTEGER NOT NULL,
-                        RegisteredUtc TEXT NOT NULL
+                        RegisteredUtc TEXT NOT NULL,
+                        LastName TEXT NOT NULL,
+                        FirstName TEXT NOT NULL,
+                        MiddleName TEXT NOT NULL
                     );
                     """;
                 await init.ExecuteNonQueryAsync();
@@ -119,19 +133,44 @@ namespace LP_PopovD_App
             finally { CryptographicOperations.ZeroMemory(calculated); }
         }
 
-        internal async Task InsertAsync(string login, string email, byte[] salt, byte[] hash, int iterations)
+        internal async Task InsertAsync(string login, string email, byte[] salt, byte[] hash, int iterations, RegistrationProfile profile)
         {
+            profile = profile.Validated();
             await using DbConnection db = await OpenAsync();
+            await using DbTransaction transaction = await db.BeginTransactionAsync();
             await using DbCommand command = db.CreateCommand();
-            command.CommandText = sqlite ? "INSERT INTO Users(Login, Email, PasswordSalt, PasswordHash, PasswordIterations, RegisteredUtc) VALUES (@login, @email, @salt, @hash, @iterations, @time)" :
-                "INSERT INTO public.hockey_account(login,email,password_salt,password_hash,password_iterations) VALUES (@login,@email,@salt,@hash,@iterations)";
+            command.Transaction = transaction;
+            command.CommandText = sqlite ? "INSERT INTO Users(Login, Email, PasswordSalt, PasswordHash, PasswordIterations, RegisteredUtc, LastName, FirstName, MiddleName) VALUES (@login, @email, @salt, @hash, @iterations, @time, @last, @first, @middle)" :
+                "INSERT INTO public.hockey_account(login,email,password_salt,password_hash,password_iterations) VALUES (@login,@email,@salt,@hash,@iterations) RETURNING id_account";
             Bind(command, "login", login.Trim());
             Bind(command, "email", email.Trim());
             Bind(command, "salt", salt);
             Bind(command, "hash", hash);
             Bind(command, "iterations", iterations);
-            if (sqlite) Bind(command, "time", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
-            try { await command.ExecuteNonQueryAsync(); }
+            try
+            {
+                if (sqlite)
+                {
+                    Bind(command, "time", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+                    Bind(command, "last", profile.Last);
+                    Bind(command, "first", profile.First);
+                    Bind(command, "middle", profile.Middle);
+                    await command.ExecuteNonQueryAsync();
+                }
+                else
+                {
+                    long id = Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
+                    await using DbCommand save = db.CreateCommand();
+                    save.Transaction = transaction;
+                    save.CommandText = "SELECT public.hockey_save_profile(@id,@last,@first,@middle)";
+                    Bind(save, "id", id);
+                    Bind(save, "last", profile.Last);
+                    Bind(save, "first", profile.First);
+                    Bind(save, "middle", profile.Middle);
+                    await save.ExecuteNonQueryAsync();
+                }
+                await transaction.CommitAsync();
+            }
             catch (DbException ex) when (ex is SqliteException { SqliteErrorCode: 19 } || ex is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
             {
                 throw new InvalidOperationException("Логин или электронная почта уже зарегистрированы.", ex);
@@ -196,6 +235,7 @@ namespace LP_PopovD_App
             internal required byte[] Secret;
             internal required byte[] Digest;
             internal required DateTimeOffset ExpiresAt;
+            internal RegistrationProfile? Profile;
             internal byte[]? PasswordSalt;
             internal byte[]? PasswordHash;
             internal int Iterations;
@@ -207,6 +247,7 @@ namespace LP_PopovD_App
                 CryptographicOperations.ZeroMemory(Digest);
                 if (PasswordHash != null) CryptographicOperations.ZeroMemory(PasswordHash);
                 if (PasswordSalt != null) CryptographicOperations.ZeroMemory(PasswordSalt);
+                Profile = null;
             }
         }
 
@@ -245,7 +286,7 @@ namespace LP_PopovD_App
         }
 
         private async Task SendCodeAsync(EmailCodePurpose purpose, string login, string email,
-            (byte[] Salt, byte[] Hash, int Iterations)? credential = null)
+            (byte[] Salt, byte[] Hash, int Iterations)? credential = null, RegistrationProfile? profile = null)
         {
             if (!demoCodeMode) CheckCooldown();
             // В демонстрационном режиме нет ни генерации OTP, ни
@@ -263,6 +304,7 @@ namespace LP_PopovD_App
                 Secret = secret,
                 Digest = digest,
                 ExpiresAt = demoCodeMode ? DateTimeOffset.MaxValue : DateTimeOffset.UtcNow.AddMinutes(10),
+                Profile = profile,
                 PasswordSalt = credential?.Salt,
                 PasswordHash = credential?.Hash,
                 Iterations = credential?.Iterations ?? 0
@@ -285,13 +327,14 @@ namespace LP_PopovD_App
             return hmac.ComputeHash(Encoding.ASCII.GetBytes(code));
         }
 
-        internal async Task RequestRegistrationAsync(string login, string password, string email)
+        internal async Task RequestRegistrationAsync(string login, string password, string email, RegistrationProfile profile)
         {
+            profile = profile.Validated();
             if (await database.ExistsAsync(login, email))
                 throw new InvalidOperationException("Логин или электронная почта уже зарегистрированы.");
             // PBKDF2 намеренно выполняется вне UI-потока.
             var credential = await Task.Run(() => HockeyUserDatabase.HashPassword(password));
-            await SendCodeAsync(EmailCodePurpose.Registration, login, email, credential);
+            await SendCodeAsync(EmailCodePurpose.Registration, login, email, credential, profile);
         }
 
         // Временный сценарий входа из прототипа: пользователь может
@@ -356,7 +399,8 @@ namespace LP_PopovD_App
         {
             PendingCode entry = Confirm(code, EmailCodePurpose.Registration);
             await database.InsertAsync(entry.Login, entry.Email,
-                entry.PasswordSalt!, entry.PasswordHash!, entry.Iterations);
+                entry.PasswordSalt!, entry.PasswordHash!, entry.Iterations,
+                entry.Profile ?? throw new InvalidOperationException("Сначала заполните профиль."));
             Reset();
             // После успешной регистрации разрешаем немедленно запросить
             // ОТДЕЛЬНЫЙ код для первого входа в созданную учётную запись.
