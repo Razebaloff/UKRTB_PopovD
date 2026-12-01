@@ -68,6 +68,13 @@ try
         "Wrong password rejected");
     Check(await db.VerifyLoginAsync("hockeyplayer", "strong-password-0123") == "player@example.com",
         "Login comparison case-insensitive");
+    // Проверяем, что SQL-подобный текст остаётся данными, а не условием авторизации.
+    Check(await db.VerifyLoginAsync("' OR '1'='1", "strong-password-0123") == null,
+        "SQL-like login cannot bypass authorization");
+    Check(await db.VerifyLoginAsync("HockeyPlayer", "' OR '1'='1") == null,
+        "SQL-like password cannot bypass authorization");
+    Check(!await db.ExistsAsync("' OR '1'='1", "notregistered@example.invalid"),
+        "SQL-like login cannot change the existence query");
     byte[] bytes = File.ReadAllBytes(path);
     Check(!System.Text.Encoding.UTF8.GetString(bytes).Contains("strong-password-0123"),
         "Plaintext password absent from SQLite file");

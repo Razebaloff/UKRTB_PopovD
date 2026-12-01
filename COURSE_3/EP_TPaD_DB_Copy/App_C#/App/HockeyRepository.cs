@@ -26,7 +26,10 @@ namespace LP_PopovD_App
             using var q=Cmd(c,"SELECT a.id_account,a.login,a.role,coalesce(h.last_name,''),coalesce(h.name,''),coalesce(h.middle_name,''),a.email FROM public.hockey_account a LEFT JOIN public.human h USING(id_human) WHERE lower(a.login)=lower(@login)",("login",login));
             using var r=q.ExecuteReader();
             if(!r.Read()) throw new InvalidOperationException("Учётная запись не найдена.");
-            return new(r.GetInt64(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetString(5),r.GetString(6));
+            string role=r.GetString(2);
+            if(role is not ("user" or "manager" or "administrator"))
+                throw new InvalidOperationException("Недопустимая роль учётной записи. Обратитесь к системному администратору.");
+            return new(r.GetInt64(0),r.GetString(1),role,r.GetString(3),r.GetString(4),r.GetString(5),r.GetString(6));
         }
         internal void Profile(string login,string last,string first,string middle)
         {
@@ -106,7 +109,7 @@ namespace LP_PopovD_App
                 SELECT id_booking,booking_date,slot,zones,tenant,status,price,login,id_account
                 FROM public.hockey_order_report WHERE (@staff OR id_account=@a)
                 ORDER BY booking_date,slot,id_booking
-                """,("staff",!ownOnly && actor.Role!="user"),("a",actor.Id));
+                """,("staff",!ownOnly && (actor.Role is "manager" or "administrator")),("a",actor.Id));
             using var r=q.ExecuteReader();
             var rows=new List<HockeyOrder>();
             while(r.Read()) rows.Add(new(r.GetGuid(0),r.GetFieldValue<DateOnly>(1).ToDateTime(TimeOnly.MinValue),r.GetInt32(2),r.GetInt32(3),r.GetString(4),r.GetString(5),r.GetDecimal(6),r.GetString(7),r.GetInt64(8)));
