@@ -414,7 +414,7 @@ namespace LP_PopovD_App
             return entry;
         }
 
-        internal async Task CompleteRegistrationAsync(string code)
+        internal async Task<string> CompleteRegistrationAsync(string code)
         {
             PendingCode entry = Confirm(code, EmailCodePurpose.Registration);
             await database.InsertAsync(entry.Login, entry.Email,
@@ -424,12 +424,14 @@ namespace LP_PopovD_App
             // После успешной регистрации разрешаем немедленно запросить
             // ОТДЕЛЬНЫЙ код для первого входа в созданную учётную запись.
             lastSent = DateTimeOffset.MinValue;
+            return entry.Login;
         }
 
-        internal void CompleteLogin(string code)
+        internal string CompleteLogin(string code)
         {
-            _ = Confirm(code, EmailCodePurpose.Login);
+            string login=Confirm(code, EmailCodePurpose.Login).Login;
             Reset();
+            return login;
         }
     }
 }

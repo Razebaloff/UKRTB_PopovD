@@ -20,6 +20,13 @@ namespace LP_PopovD_App
         private readonly CultureInfo russian = CultureInfo.GetCultureInfo("ru-RU");
         private readonly HockeyRepository bookings = new();
         internal string? Login { get; set; }
+        internal void ResetSession()
+        {
+            requestVersion++;Login=null;SuggestedTenant="";
+            rows=Array.Empty<TrainingBooking>();occupancy.Clear();
+            hasLoaded=false;loadedLogin=requestedLogin=null;pendingReload=null;
+            message=dataError="";BookingEnabled=false;ContentChanged();
+        }
         private static DateTime CentreNow => TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Ekaterinburg Standard Time");
         private readonly ToolTip tip = new();
         private IReadOnlyList<TrainingBooking> rows = Array.Empty<TrainingBooking>();

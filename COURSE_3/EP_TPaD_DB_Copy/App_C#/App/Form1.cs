@@ -31,6 +31,7 @@ namespace LP_PopovD_App
 #endif
         private readonly HockeyAccountService accounts = new(demoCodeMode: LocalDemoVerification);
         private readonly RememberedLoginStore preferences = new();
+        private readonly DeviceAccountSessions deviceSessions=new();
         private LoginSuccessFrames? loginSuccess;
         private bool successPreparing;
         private CancellationTokenSource? successPreparation;
@@ -50,7 +51,9 @@ namespace LP_PopovD_App
         private RegistrationProfile? registrationProfile;
         private string? authenticatedLogin;
         private string? authenticatedRole;
-        private readonly CapsuleButton myOrdersButton;
+        private readonly CapsuleButton myOrdersButton,savedAccountsButton;
+        private long? authenticatedAccountId;
+        private HockeyActor? successActor;
         private bool IsOrdinaryUser => authenticatedRole == "user";
         private bool IsAdministrator => authenticatedRole == "administrator";
         // Имя вошедшего пользователя хранится в памяти текущей сессии.
@@ -95,6 +98,7 @@ namespace LP_PopovD_App
             backButton = new CapsuleButton(crackOnHover: true)
             { Text = "НАЗАД", TabIndex = 5, AccessibleName = "Назад" };
             myOrdersButton = new CapsuleButton { Text = "МОИ ЗАКАЗЫ", AccessibleName = "Мои заказы", Primary = true };
+            savedAccountsButton=new CapsuleButton{Text="СМЕНИТЬ АККАУНТ",AccessibleName="Сменить аккаунт",Primary=true};
             informationPanel = new InformationPanel();
             mapButton = new CapsuleButton { Text = "ОТКРЫТЬ В ЯНДЕКС КАРТАХ", AccessibleName = "Открыть центр в Яндекс Картах", Primary = true };
             siteButton = new CapsuleButton { Text = "САЙТ ЦЕНТРА", AccessibleName = "Открыть сайт центра" };
@@ -102,7 +106,7 @@ namespace LP_PopovD_App
             scheduleBoard.OverlayPaint += PaintScheduleCracks;
             Controls.Add(scheduleBoard);
             foreach (Control control in new Control[] { loginInput, passwordInput, emailInput, codeInput, rememberCheck, submitButton, backButton,
-                informationPanel, mapButton, siteButton, myOrdersButton })
+                informationPanel, mapButton, siteButton, myOrdersButton, savedAccountsButton })
             {
                 control.Visible = false;
                 Controls.Add(control);
@@ -149,14 +153,11 @@ namespace LP_PopovD_App
             // Если регистрация уже сохранена в БД, изменение размера
             // окна не должно возвращать пользователя на форму с
             // использованным кодом. Сразу продолжаем в меню.
-            bool registeredDuringAnimation = successFromRegistration && (loginSuccess != null || successPreparing);
-            if (registeredDuringAnimation)
+            bool authenticatedDuringAnimation=successActor!=null&&(loginSuccess!=null||successPreparing);
+            if(authenticatedDuringAnimation)
             {
-                authenticatedLogin = successLogin;
-                authenticatedRole = "user"; // Регистрация всегда создаёт обычного пользователя.
-                screen = AppScreen.Menu;
-                accounts.Reset();
-                loginFlow.Reset();
+                ApplyActor(successActor!);successActor=null;
+                screen=AppScreen.Menu;
             }
             CancelButtonAnimation();
             DropTransition();
@@ -399,6 +400,7 @@ namespace LP_PopovD_App
                 if (target.HasValue) action = () => _ = NavigateAsync(target.Value, Center(button));
                 else if (button == submitButton) action = () => _ = SubmitAuthAsync();
                 else if (button == profileButton) action = OpenProfile;
+                else if (button == savedAccountsButton) action = OpenSavedAccounts;
                 else if (button == rentButton) action = OpenOrders;
                 else if (button == myOrdersButton) action = IsAdministrator ? OpenAccounts : OpenOrders;
                 else if (button == mapButton) action = () => OpenInformationLink(InformationPanel.MapUrl);
@@ -415,22 +417,99 @@ namespace LP_PopovD_App
             finally { if (cache == surfaces) preparingAction = false; }
         }
 
+        private void ApplyActor(HockeyActor actor)
+        {
+            authenticatedAccountId=actor.Id;authenticatedLogin=actor.Login;authenticatedRole=actor.Role;
+            accounts.Reset();loginFlow.Reset();ClearValues();
+            scheduleBoard.ResetSession();
+        }
+
         private async void OpenProfile()
         {
-            if (Busy) return;
-            var cache = surfaces;
-            preparingAction = true;
+            if(Busy)return;
+            var cache=surfaces;preparingAction=true;
+            bool add=false;
             try
             {
-                string session = authenticatedLogin ?? throw new InvalidOperationException("Войдите в систему.");
-                string role = authenticatedRole ?? throw new InvalidOperationException("Войдите в систему.");
-                var actor = await Task.Run(() => new HockeyRepository().Actor(session));
-                if (IsDisposed || Disposing || cache != surfaces || authenticatedLogin != session) return;
-                using var dialog = new UserProfileForm(session, role, initialActor: actor);
-                dialog.ShowDialog(this);
+                string session=authenticatedLogin??throw new InvalidOperationException("Войдите в систему.");
+                string role=authenticatedRole??throw new InvalidOperationException("Войдите в систему.");
+                var actor=await Task.Run(()=>new HockeyRepository().Actor(session));
+                if(IsDisposed||Disposing||cache!=surfaces||authenticatedLogin!=session)return;
+                if(actor.Role!=role||actor.Id!=authenticatedAccountId)throw new InvalidOperationException("Данные доступа изменились. Войдите заново.");
+                while(!IsDisposed&&!Disposing)
+                {
+                    using var hub=new ProfileHubForm(actor,deviceSessions.Warning);
+                    var choice=hub.ShowDialog(this);
+                    if(choice==DialogResult.OK)
+                    {
+                        using var profile=new UserProfileForm(session,role,initialActor:actor);
+                        if(profile.ShowDialog(this)==DialogResult.OK)
+                            actor=await Task.Run(()=>new HockeyRepository().Actor(session));
+                    }
+                    else if(choice==DialogResult.Yes)
+                    {
+                        var details=await deviceSessions.DetailsAsync(actor.Id);
+                        if(IsDisposed||Disposing||cache!=surfaces)return;
+                        using var dialog=new AccountDetailsForm(details);dialog.ShowDialog(this);
+                    }
+                    else if(choice==DialogResult.Retry)
+                    {
+                        add=await ChooseDeviceAccountAsync();
+                        break;
+                    }
+                    else break;
+                }
             }
-            catch (Exception error) { if (!IsDisposed && !Disposing) MessageBox.Show(this,HockeyRepository.Error(error),"Профиль",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
-            finally { if (cache == surfaces && !IsDisposed && !Disposing) { preparingAction = false; ShowScreenControls(); Invalidate(true); } }
+            catch(Exception error){if(!IsDisposed&&!Disposing)MessageBox.Show(this,HockeyRepository.Error(error),"Профиль",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+            finally
+            {
+                if(cache==surfaces&&!IsDisposed&&!Disposing){preparingAction=false;LayoutSceneControls();ShowScreenControls();Invalidate(true);}
+            }
+            if(add&&cache==surfaces&&!IsDisposed&&!Disposing)
+                await NavigateAsync(AppScreen.Login,Center(profileButton),addAccount:true);
+        }
+
+        private async Task<bool> ChooseDeviceAccountAsync()
+        {
+            while(!IsDisposed&&!Disposing)
+            {
+                using var dialog=new SwitchAccountForm(deviceSessions.Accounts,authenticatedAccountId,deviceSessions.Warning);
+                var choice=dialog.ShowDialog(this);
+                if(choice==DialogResult.Retry)return true;
+                if(choice!=DialogResult.OK||dialog.Selected==null)return false;
+                var actor=await deviceSessions.ResolveAsync(dialog.Selected.Id);
+                if(IsDisposed||Disposing)return false;
+                if(actor==null)
+                {
+                    MessageBox.Show(this,"Сессия завершена или данные доступа изменились. Войдите заново.","Сменить аккаунт",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                    continue;
+                }
+                if((actor.Role is "manager" or "administrator")&&(string.IsNullOrWhiteSpace(actor.Last)||string.IsNullOrWhiteSpace(actor.First)))
+                {
+                    using var profile=new UserProfileForm(actor.Login,actor.Role,required:true,initialActor:actor);
+                    if(profile.ShowDialog(this)!=DialogResult.OK)return false;
+                }
+                ApplyActor(actor);
+                if(screen==AppScreen.Entry)
+                {
+                    preparingAction=false;
+                    await NavigateAsync(AppScreen.Menu,Center(savedAccountsButton));
+                }
+                return false;
+            }
+            return false;
+        }
+
+        private async void OpenSavedAccounts()
+        {
+            if(Busy)return;
+            var cache=surfaces;preparingAction=true;
+            bool add=false;
+            try{add=await ChooseDeviceAccountAsync();}
+            catch(Exception error){if(!IsDisposed&&!Disposing)MessageBox.Show(this,HockeyRepository.Error(error),"Сменить аккаунт",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+            finally{if(cache==surfaces&&!IsDisposed&&!Disposing){preparingAction=false;LayoutSceneControls();ShowScreenControls();Invalidate(true);}}
+            if(add&&cache==surfaces&&!IsDisposed&&!Disposing)
+                await NavigateAsync(AppScreen.Login,Center(savedAccountsButton),addAccount:true);
         }
 
         private void OpenAccounts()
@@ -635,6 +714,8 @@ namespace LP_PopovD_App
             submitButton.SetScale(scale);
             backButton.SetScale(scale);
             myOrdersButton.SetScale(scale);
+            savedAccountsButton.SetScale(scale);
+            savedAccountsButton.Bounds=ToPixels(new RectangleF(600,680,400,58));
             myOrdersButton.Bounds = ToPixels(new RectangleF(665, 590, 270, 54));
             rentButton.Text = IsOrdinaryUser ? "ЗАКАЗАТЬ\nАРЕНДУ" : "ВСЕ\nЗАКАЗЫ";
             rentButton.AccessibleName = rentButton.Text.Replace('\n', ' ');
@@ -666,6 +747,7 @@ namespace LP_PopovD_App
             bool schedule = screen == AppScreen.Schedule;
             bool auth = screen is AppScreen.Login or AppScreen.Registration;
             entryButton.Visible = registrationButton.Visible = entryScheduleButton.Visible = entry;
+            savedAccountsButton.Visible=entry&&deviceSessions.Accounts.Count>0;
             rentButton.Visible = profileButton.Visible = informationButton.Visible = scheduleButton.Visible = menu;
             myOrdersButton.Visible = menu && (IsOrdinaryUser || IsAdministrator);
             Text = menu ? "ТЕРРИТОРИЯ ХОККЕЯ — " + (authenticatedRole switch
@@ -706,6 +788,7 @@ namespace LP_PopovD_App
                 entryButton.TabIndex = 0;
                 registrationButton.TabIndex = 1;
                 entryScheduleButton.TabIndex = 2;
+                savedAccountsButton.TabIndex=3;
             }
             else if (screen == AppScreen.Menu)
             {
@@ -757,7 +840,7 @@ namespace LP_PopovD_App
         private Control[] CurrentTabOrder() => screen switch
         {
             AppScreen.Entry => new Control[]
-                { entryButton, registrationButton, entryScheduleButton },
+                { entryButton, registrationButton, entryScheduleButton, savedAccountsButton },
             AppScreen.Menu => new Control[]
                 { rentButton, profileButton, informationButton, scheduleButton, myOrdersButton, backButton },
             AppScreen.Schedule => new Control[]
@@ -880,7 +963,7 @@ namespace LP_PopovD_App
             finally { changingValues = false; }
         }
 
-        private async Task NavigateAsync(AppScreen target, PointF origin, Bitmap? suppliedBefore = null)
+        private async Task NavigateAsync(AppScreen target, PointF origin, Bitmap? suppliedBefore = null,bool addAccount=false)
         {
             if (Busy || surfaces == null || screen == target) { suppliedBefore?.Dispose(); return; }
             SceneSurfaceCache cache = surfaces;
@@ -903,7 +986,15 @@ namespace LP_PopovD_App
                     string? sessionLogin=authenticatedLogin;
                     var actor=await Task.Run(()=>new HockeyRepository().Actor(sessionLogin));
                     if(cache!=surfaces||IsDisposed||Disposing)return;
-                    authenticatedRole=actor.Role;
+                    if(authenticatedAccountId.HasValue&&authenticatedAccountId!=actor.Id)
+                        throw new InvalidOperationException("Учётная запись изменилась. Войдите заново.");
+                    authenticatedAccountId=actor.Id;authenticatedRole=actor.Role;authenticatedLogin=actor.Login;
+                }
+                if(target==AppScreen.Entry&&screen==AppScreen.Menu&&authenticatedAccountId is long signingOut)
+                {
+                    string? warning=await deviceSessions.SignOutAsync(signingOut);
+                    if(cache!=surfaces||IsDisposed||Disposing)return;
+                    if(warning!=null)MessageBox.Show(this,warning,"Выход",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 }
                 before ??= CaptureScreen();
                 HideScreenControls();
@@ -922,19 +1013,16 @@ namespace LP_PopovD_App
                 }
                 focusInformationOnReturn = target == AppScreen.Menu && screen == AppScreen.Information;
                 screen = target;
-                if (target == AppScreen.Entry)
+                if (target == AppScreen.Entry || (target==AppScreen.Login&&addAccount))
                 {
-                    authenticatedLogin = null;
-                    authenticatedRole = null;
-                    scheduleBoard.Login = null;
-                    scheduleBoard.BookingEnabled = false;
-                    scheduleBoard.SuggestedTenant = "";
+                    authenticatedLogin=null;authenticatedRole=null;authenticatedAccountId=null;
+                    scheduleBoard.ResetSession();
                 }
                 focusCodeAfterTransition = false;
                 if (target == AppScreen.Login)
                 {
                     changingValues = true;
-                    try { loginInput.Value = rememberedLogin; rememberCheck.Checked = rememberedLogin.Length > 0; }
+                    try { loginInput.Value = addAccount?"":rememberedLogin; rememberCheck.Checked = !addAccount&&rememberedLogin.Length > 0; }
                     finally { changingValues = false; }
                 }
                 sceneCache = next;
@@ -1077,9 +1165,14 @@ namespace LP_PopovD_App
                             new(AppScreen.Registration, true, true));
                         await cache.GetAsync(new(AppScreen.Menu));
                         if (cleanSurface == null || cache != surfaces || IsDisposed || Disposing) return;
-                        await accounts.CompleteRegistrationAsync(codeInput.Value.Trim());
+                        string verifiedLogin=await accounts.CompleteRegistrationAsync(codeInput.Value.Trim());
                         registrationStored = true;
                         registrationProfile = null;
+                        var actor=await Task.Run(()=>new HockeyRepository().Actor(verifiedLogin));
+                        if(cache!=surfaces||IsDisposed||Disposing)return;
+                        successActor=actor;
+                        await deviceSessions.RememberVerifiedAsync(actor);
+                        if(cache!=surfaces||IsDisposed||Disposing)return;
                         await StartSuccessAnimation(cleanSurface, registration: true);
                     }
                 }
@@ -1106,12 +1199,11 @@ namespace LP_PopovD_App
                     Bitmap? cleanSurface = await cache.GetAsync(new(AppScreen.Login, true, true));
                     await cache.GetAsync(new(AppScreen.Menu));
                     if (cleanSurface == null || cache != surfaces || IsDisposed || Disposing) return;
-                    accounts.CompleteLogin(codeInput.Value.Trim());
+                    string verifiedLogin=accounts.CompleteLogin(codeInput.Value.Trim());
                     // Только после проверки пароля и кода разрешаем заполнять служебный профиль.
                     try
                     {
-                        string sessionLogin=loginInput.Value.Trim();
-                        var actor=await Task.Run(()=>new HockeyRepository().Actor(sessionLogin));
+                        var actor=await Task.Run(()=>new HockeyRepository().Actor(verifiedLogin));
                         if(cache!=surfaces||IsDisposed||Disposing)return;
                         if ((actor.Role is "manager" or "administrator") &&
                             (string.IsNullOrWhiteSpace(actor.Last) || string.IsNullOrWhiteSpace(actor.First)))
@@ -1120,12 +1212,15 @@ namespace LP_PopovD_App
                             if (profile.ShowDialog(this) != DialogResult.OK)
                                 throw new InvalidOperationException("Для входа заполните служебный профиль. Запросите код заново.");
                         }
+                        successActor=actor;
                     }
                     catch (Exception error)
                     {
                         throw new InvalidOperationException(HockeyRepository.Error(error), error);
                     }
                     if (!loginFlow.TryConfirm(codeInput.Value)) return;
+                    await deviceSessions.RememberVerifiedAsync(successActor!);
+                    if(cache!=surfaces||IsDisposed||Disposing)return;
                     await StartSuccessAnimation(cleanSurface, registration: false);
                 }
             }
@@ -1182,14 +1277,17 @@ namespace LP_PopovD_App
             if (registrationStored && loginSuccess == null &&
                 cache == surfaces && !IsDisposed && !Disposing)
             {
-                authenticatedLogin = loginInput.Value.Trim();
-                await NavigateAsync(AppScreen.Menu, Center(submitButton));
+                if(successActor!=null)
+                {
+                    ApplyActor(successActor);successActor=null;
+                    await NavigateAsync(AppScreen.Menu,Center(submitButton));
+                }
             }
         }
 
         private async Task StartSuccessAnimation(Bitmap cleanSurface, bool registration)
         {
-            successLogin=loginInput.Value.Trim();
+            successLogin=successActor?.Login??throw new InvalidOperationException("Подтверждённая учётная запись отсутствует.");
             successRemember=!registration&&rememberCheck.Checked;
             var cache=surfaces;
             Bitmap? before=null,clean=null;
@@ -1258,7 +1356,8 @@ namespace LP_PopovD_App
                 }
                 catch(Exception diagnosticError){Trace.WriteLine(diagnosticError.GetType().Name);}
                 successPreparing=false;
-                authenticatedLogin=successLogin;
+                if(successActor==null)throw new InvalidOperationException("Подтверждённая учётная запись отсутствует.");
+                ApplyActor(successActor);successActor=null;
                 if(!registration)
                 {
                     rememberedLogin=successRemember?successLogin:"";
@@ -1293,7 +1392,8 @@ namespace LP_PopovD_App
 
             // После сохранения регистрации аккаунт уже создан: считать
             // пользователя вошедшим, не спрашивая пароль второй раз.
-            authenticatedLogin = successLogin;
+            if(successActor==null){final?.Dispose();return;}
+            ApplyActor(successActor);successActor=null;
             if (!successFromRegistration)
             {
                 rememberedLogin = successRemember ? successLogin : "";
@@ -1348,8 +1448,7 @@ namespace LP_PopovD_App
                 {
                     // Регистрация уже записана в PostgreSQL: Esc ускоряет
                     // завершение анимации, но не отменяет автоматический вход.
-                    if (successFromRegistration) CompleteLoginAnimation();
-                    else { CancelLoginAnimation(); ShowScreenControls(); codeInput.FocusInput(); Invalidate(true); }
+                    CompleteLoginAnimation();
                 }
                 else if (transitionFrom != null || verificationReveal != null) FinishTransition();
                 else if (screen != AppScreen.Entry)
