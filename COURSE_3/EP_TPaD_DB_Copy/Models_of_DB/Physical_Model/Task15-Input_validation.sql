@@ -31,7 +31,7 @@ BEGIN
  THEN RAISE EXCEPTION 'Проверьте дату, время, зоны и арендатора'; END IF;
  -- Блокируем выбранные тарифы до конца транзакции; проверяем полноту набора.
  PERFORM 1 FROM public.hockey_zone_tariff WHERE (p_zones & zone)<>0 ORDER BY zone FOR SHARE;
- IF (SELECT count(*) FROM public.hockey_zone_tariff WHERE (p_zones & zone)<>0) <> CASE WHEN p_zones=3 THEN 2 ELSE 1 END
+ IF (SELECT count(*) FROM public.hockey_zone_tariff WHERE (p_zones & zone)<>0) <> (CASE WHEN p_zones=3 THEN 2 ELSE 1 END)
  THEN RAISE EXCEPTION 'Не настроен тариф выбранной зоны'; END IF;
  IF EXISTS(SELECT 1 FROM public.hockey_zone_tariff WHERE (p_zones & zone)<>0 AND price='NaN'::numeric)
  THEN RAISE EXCEPTION 'Некорректный тариф зоны'; END IF;
