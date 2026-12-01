@@ -18,7 +18,8 @@ namespace LP_PopovD_App
         private bool focusCodeAfterTransition, focusInformationOnReturn, exporting;
         private readonly Stopwatch transitionClock = new(), stickClock = Stopwatch.StartNew(),
             successClock = new();
-        private readonly System.Windows.Forms.Timer transitionTimer, stickTimer, successTimer;
+        private readonly System.Windows.Forms.Timer transitionTimer, successTimer;
+        private AnimationFramePulse? stickPulse;
         private readonly StickAnimationState stickAnimation = new();
         private readonly LoginFlowState loginFlow = new();
         // Только явный локальный режим отладки: настоящий пароль всё равно проверяется в PostgreSQL.
@@ -78,22 +79,6 @@ namespace LP_PopovD_App
             transitionTimer.Tick += (_, _) =>
             {
                 if(transitionPlayback?.Finished==true)FinishTransition();
-            };
-            stickTimer = new System.Windows.Forms.Timer(components!) { Interval = 15 };
-            stickTimer.Tick += (_, _) =>
-            {
-                if (stickAnimation.TryFinish(stickClock.ElapsedMilliseconds, out Action? action))
-                {
-                    stickTimer.Stop();
-                    stickBackdrop?.Dispose(); stickBackdrop = null;
-                    ShowScreenControls();
-                    if (feedbackSource?.CanFocus == true) feedbackSource.Focus();
-                    feedbackSource = null;
-                    Invalidate(true);
-                    Update();
-                    action?.Invoke();
-                }
-                else Invalidate(StickFeedbackDrawing.PixelBounds(ClientSize, screen == AppScreen.Schedule));
             };
             successTimer = new System.Windows.Forms.Timer(components!) { Interval = 15 };
             successTimer.Tick += (_, _) =>
@@ -247,7 +232,7 @@ namespace LP_PopovD_App
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             // Готовый кадр полностью закрывает фон, повторная заливка не нужна.
-            if(loginSuccess==null&&transitionPlayback==null)base.OnPaintBackground(e);
+            if(loginSuccess==null&&transitionPlayback==null&&!stickAnimation.Active)base.OnPaintBackground(e);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -267,8 +252,11 @@ namespace LP_PopovD_App
             }
             if (stickAnimation.Active && stickBackdrop != null)
             {
+                e.Graphics.InterpolationMode=InterpolationMode.NearestNeighbor;
+                e.Graphics.PixelOffsetMode=PixelOffsetMode.None;
                 e.Graphics.DrawImage(stickBackdrop, ClientRectangle, 0, 0,
                     stickBackdrop.Width, stickBackdrop.Height, GraphicsUnit.Pixel);
+                e.Graphics.PixelOffsetMode=PixelOffsetMode.Default;
                 StickFeedbackDrawing.Draw(e.Graphics, ClientSize, stickAnimation.Progress(stickClock.ElapsedMilliseconds),
                     fadeAtEnd: screen is AppScreen.Menu or AppScreen.Schedule, schedule: screen == AppScreen.Schedule);
                 return;
@@ -302,6 +290,53 @@ namespace LP_PopovD_App
                         if(IsDisposed||Disposing)return;
                         if(!ReferenceEquals(loginSuccess,frames)&&!ReferenceEquals(transitionPlayback,frames))return;
                         Invalidate();Update();
+                        if(frames.Finished)
+                        {
+                            if(ReferenceEquals(transitionPlayback,frames))FinishTransition();
+                            else if(ReferenceEquals(loginSuccess,frames))CompleteLoginAnimation();
+                        }
+                    }));
+                }
+                catch(InvalidOperationException){Interlocked.Exchange(ref pending,0);}
+            });
+        }
+
+        private void StopStickPulse()
+        {
+            stickPulse?.Dispose();stickPulse=null;
+        }
+
+        private void StartStickPulse()
+        {
+            StopStickPulse();
+            int pending=0;
+            var pulse=new AnimationFramePulse();
+            stickPulse=pulse;
+            pulse.Start(()=>
+            {
+                if(Interlocked.Exchange(ref pending,1)!=0)return;
+                try
+                {
+                    BeginInvoke((Action)(()=>
+                    {
+                        Interlocked.Exchange(ref pending,0);
+                        if(IsDisposed||Disposing||!ReferenceEquals(stickPulse,pulse))return;
+                        if(stickAnimation.TryFinish(stickClock.ElapsedMilliseconds,out Action? action))
+                        {
+                            StopStickPulse();
+                            stickBackdrop?.Dispose();stickBackdrop=null;
+                            ShowScreenControls();
+                            if(feedbackSource?.CanFocus==true)feedbackSource.Focus();
+                            feedbackSource=null;
+                            loginEffects?.Resume();
+                            Invalidate(true);Update();
+                            action?.Invoke();
+                        }
+                        else
+                        {
+                            Invalidate(StickFeedbackDrawing.PixelBounds(ClientSize,screen==AppScreen.Schedule));
+                            Update();
+                        }
                     }));
                 }
                 catch(InvalidOperationException){Interlocked.Exchange(ref pending,0);}
@@ -369,9 +404,10 @@ namespace LP_PopovD_App
                 else if (button == mapButton) action = () => OpenInformationLink(InformationPanel.MapUrl);
                 else if (button == siteButton) action = () => OpenInformationLink(InformationPanel.SiteUrl);
                 feedbackSource = button;
+                loginEffects?.Pause();
                 HideScreenControls();
                 stickAnimation.TryBegin(action);
-                stickTimer.Start();
+                StartStickPulse();
                 Invalidate(true);
             }
             catch (OperationCanceledException) { }
@@ -439,9 +475,9 @@ namespace LP_PopovD_App
 
         private void CancelButtonAnimation()
         {
-            if (stickTimer == null) return;
-            stickTimer.Stop();
+            StopStickPulse();
             stickAnimation.Cancel();
+            loginEffects?.Resume();
             stickBackdrop?.Dispose(); stickBackdrop = null;
             feedbackSource = null;
             if (loginInput != null) ShowScreenControls();
@@ -538,7 +574,7 @@ namespace LP_PopovD_App
             successPreparation?.Cancel();
             loginSuccess?.Dispose(); loginSuccess = null;
             verificationReveal?.Dispose(); verificationReveal = null;
-            stickAnimation.Cancel(); stickClock.Stop();
+            StopStickPulse();stickAnimation.Cancel(); stickClock.Stop();
             StickFeedbackDrawing.Dispose();
         }
 
@@ -1420,7 +1456,7 @@ namespace LP_PopovD_App
         {
             base.OnFormClosing(e);
             if (e.Cancel) return;
-            transitionTimer.Stop(); stickTimer.Stop(); successTimer.Stop();
+            transitionTimer.Stop();StopStickPulse();successTimer.Stop();
             DropTransition();CancelLoginAnimation();
             loginEffects?.Dispose();loginEffects=null;
             surfaces?.Dispose(); surfaces = null;

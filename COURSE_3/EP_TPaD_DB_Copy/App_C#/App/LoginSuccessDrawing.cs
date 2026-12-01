@@ -16,7 +16,9 @@ namespace LP_PopovD_App
         internal LoginEffectsCache? SharedEffects { get; set; }
         internal Size WeatherSize=>size;
         private readonly List<PanelDissolve> panels = new();
-        private readonly SnowSeed[] dust = SnowDrawing.Seeds(380, 81230);
+        private static readonly SnowSeed[] dust = SnowDrawing.Seeds(380, 81230);
+        private static readonly Lazy<PointF[][]> loginDust=new(()=>PrepareDustPaths(JerseyDrawing.InputBounds(false,true)));
+        private static readonly Lazy<PointF[][]> registrationDust=new(()=>PrepareDustPaths(JerseyDrawing.InputBounds(true,true)));
         private readonly PointF[][] dustPaths;
         private static readonly PointF[][] ribbonPaths=PrepareRibbonPaths();
         private readonly PointF[] ribbonFrame=new PointF[29];
@@ -81,8 +83,7 @@ namespace LP_PopovD_App
             AddPanel(registration ? JerseyDrawing.StatusBounds : JerseyDrawing.LoginStatusBounds);
             // Путь каждого зерна рассчитывается один раз, без численного
             // интегрирования сотен частиц в каждом кадре анимации.
-            dustPaths = new PointF[dust.Length][];
-            PrepareDustPaths();
+            dustPaths=(registration?registrationDust:loginDust).Value;
         }
 
         private static Bitmap Reduced(Bitmap original, Size requested)
@@ -643,9 +644,10 @@ namespace LP_PopovD_App
         // модели ветра. Это НЕ индивидуальные кривые к нижним углам:
         // положение каждой частицы определяется исключительно скоростью
         // поля WindVelocity в точках пройденного пути.
-        private void PrepareDustPaths()
+        private static PointF[][] PrepareDustPaths(RectangleF[] fields)
         {
             const int samples = 50;
+            var paths=new PointF[dust.Length][];
             for (int i = 0; i < dust.Length; i++)
             {
                 SnowSeed seed = dust[i];
@@ -666,8 +668,9 @@ namespace LP_PopovD_App
                     position.Y += velocity.Y * DustStepSeconds;
                     route[sample] = position;
                 }
-                dustPaths[i] = route;
+                paths[i]=route;
             }
+            return paths;
         }
 
         // После рождения частиц их движение берётся из рассчитанного

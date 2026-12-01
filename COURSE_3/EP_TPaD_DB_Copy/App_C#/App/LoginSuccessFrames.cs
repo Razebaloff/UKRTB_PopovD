@@ -290,6 +290,40 @@ namespace LP_PopovD_App
         }
     }
 
+    // A cancellable frame clock for the small dirty-region stick animation.
+    // The callback merely requests a coalesced UI paint; no controls are accessed on this thread.
+    internal sealed class AnimationFramePulse : IDisposable
+    {
+        private int stopped,started;
+        [DllImport("winmm.dll",ExactSpelling=true)] private static extern uint timeBeginPeriod(uint period);
+        [DllImport("winmm.dll",ExactSpelling=true)] private static extern uint timeEndPeriod(uint period);
+        internal void Start(Action tick)
+        {
+            if(Interlocked.Exchange(ref started,1)!=0)return;
+            _=Task.Factory.StartNew(()=>
+            {
+                bool precise=false;
+                try
+                {
+                    precise=OperatingSystem.IsWindows()&&timeBeginPeriod(1)==0;
+                    var clock=Stopwatch.StartNew();
+                    const double period=1000d/60;
+                    double due=0;
+                    while(Volatile.Read(ref stopped)==0)
+                    {
+                        double remaining=due-clock.Elapsed.TotalMilliseconds;
+                        if(remaining>2){Thread.Sleep(Math.Max(1,(int)(remaining-1)));continue;}
+                        if(remaining>0){Thread.Yield();continue;}
+                        tick();
+                        due=Math.Max(due+period,(Math.Floor(clock.Elapsed.TotalMilliseconds/period)+1)*period);
+                    }
+                }
+                finally{if(precise)timeEndPeriod(1);}
+            },CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+        }
+        public void Dispose()=>Interlocked.Exchange(ref stopped,1);
+    }
+
     internal sealed class AnimationResources : IDisposable
     {
         private readonly IDisposable[] resources;
