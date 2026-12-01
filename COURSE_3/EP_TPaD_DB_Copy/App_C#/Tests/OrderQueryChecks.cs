@@ -1,0 +1,20 @@
+using LP_PopovD_App;
+var day=new DateTime(2026,12,10);
+var a=new HockeyOrder(Guid.Parse("00000000-0000-0000-0000-000000000001"),day,1,1,"Иванов Иван","Новый",1000,"User01",1);
+var b=new HockeyOrder(Guid.Parse("00000000-0000-0000-0000-000000000002"),day,0,2,"Петров","Подтверждён",2000,"User02",2);
+var c=new HockeyOrder(Guid.Parse("00000000-0000-0000-0000-000000000003"),day.AddDays(1),0,3,"Иванов Пётр","Новый",2000,"User01",1);
+var e=new HockeyOrder(Guid.Parse("00000000-0000-0000-0000-000000000004"),day,0,1,"Иванов Иван","Новый",1000,"User01",1);
+var rows=new[]{c,b,e,a};
+OrderSort[] sorts={new(OrderSortField.Price,true),new(OrderSortField.Date,false),new(OrderSortField.Time,false)};
+void Check(bool ok,string name){if(!ok)throw new Exception(name);}
+List<HockeyOrder> Run(OrderFilter f,long? owner=null)=>OrderQuery.Apply(rows,f,sorts,owner);
+Check(Run(new("иванов 10.12.2026")).SequenceEqual(new[]{e,a}),"multi-field search");
+Check(Run(new("User02"),1).Count==0,"own scope");
+Check(Run(new("User02")).Single()==b,"staff login");
+Check(Run(new(Status:"Новый",Zones:1,Slot:0,From:day,To:day,MinPrice:1000,MaxPrice:1000)).Single()==e,"combined filters");
+Check(Run(new(MinPrice:2000,MaxPrice:1000)).Count==0,"invalid prices");
+Check(Run(new(From:day.AddDays(1),To:day)).Count==0,"invalid dates");
+Check(Run(new()).SequenceEqual(new[]{b,c,e,a}),"three keys");
+Check(Run(new(),1).SequenceEqual(new[]{c,e,a}),"owner filter");
+Check(OrderQuery.Apply(new[]{e with{Slot=1},a},new(),sorts).First().Id==a.Id,"stable tie");
+Console.WriteLine("OK: search, combined filters, range checks, sorting and owner scope.");

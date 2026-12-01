@@ -14,10 +14,18 @@ namespace LP_PopovD_App
         private IReadOnlyList<HockeyOrder> orders=Array.Empty<HockeyOrder>();
         private List<HockeyOrder> visible=new();
         private readonly DataGridView grid=new(){ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,Dock=DockStyle.Fill,RowHeadersVisible=false};
-        private readonly TextBox search=new(){Width=170,PlaceholderText="Арендатор / логин / ID"};
+        private readonly TextBox search=new(){Width=255,PlaceholderText="Арендатор / логин / ID / дата / время"};
         private readonly ComboBox status=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=135};
         private readonly ComboBox zone=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=110};
-        private readonly ComboBox sort=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=165};
+        private readonly ComboBox slotFilter=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=135};
+        private readonly NumericUpDown minPrice=new(){Width=110,DecimalPlaces=2,Maximum=19999999999.98m,ThousandsSeparator=true};
+        private readonly NumericUpDown maxPrice=new(){Width=110,DecimalPlaces=2,Maximum=19999999999.98m,ThousandsSeparator=true};
+        private readonly CheckBox useMin=new(){Text="Цена от",AutoSize=true};
+        private readonly CheckBox useMax=new(){Text="Цена до",AutoSize=true};
+        private readonly ComboBox[] sortFields=Enumerable.Range(0,3).Select(_=>new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=118}).ToArray();
+        private readonly CheckBox[] descending=Enumerable.Range(0,3).Select(_=>new CheckBox{Text="Убыв.",AutoSize=true}).ToArray();
+        private readonly Label filterHint=new(){AutoSize=true,ForeColor=Color.FromArgb(176,214,235)};
+        private bool updatingFilters;
         private readonly DateTimePicker from=new(){Format=DateTimePickerFormat.Short,ShowCheckBox=true,Checked=false,Width=120};
         private readonly DateTimePicker to=new(){Format=DateTimePickerFormat.Short,ShowCheckBox=true,Checked=false,Width=120};
         private readonly Label summary=new(){AutoSize=true,ForeColor=Color.White};
@@ -32,16 +40,32 @@ namespace LP_PopovD_App
             Text=OwnOnly?"Территория хоккея — мои заказы":actor.Role=="manager"?"Территория хоккея — обработка заказов":"Территория хоккея — администрирование заказов";
             StartPosition=FormStartPosition.CenterParent; Size=new Size(1220,720); MinimumSize=new Size(860,520);
             BackColor=Color.FromArgb(12,34,57); ForeColor=Color.White; Font=new Font("Segoe UI",10);
-            var top=new FlowLayoutPanel{Dock=DockStyle.Top,Height=114,AutoScroll=true,WrapContents=true,Padding=new Padding(10)};
+            var top=new FlowLayoutPanel{Dock=DockStyle.Top,Height=220,AutoScroll=true,WrapContents=true,Padding=new Padding(10)};
             top.Controls.Add(new Label{AutoSize=true,Text=OwnOnly?"МОИ ЗАКАЗЫ  ·  "+actor.Login+"  ·  Только ваши бронирования":actor.Login+" · "+RoleLabel(actor.Role)+" · "+actor.Email,Padding=new Padding(0,6,8,0)});
-            if(OwnOnly) search.PlaceholderText="Арендатор / дата / ID";
+            if(OwnOnly) search.PlaceholderText="Арендатор / дата / время / ID";
             top.SetFlowBreak(top.Controls[top.Controls.Count-1],true);
             status.Items.AddRange(new object[]{"Все статусы","Новый","Подтверждён","Отменён","Получен"}); status.SelectedIndex=0;
             zone.Items.AddRange(new object[]{"Все зоны","Зона 1","Зона 2","Обе зоны"}); zone.SelectedIndex=0;
-            sort.Items.AddRange(new object[]{"Дата, время, зона","Статус, дата, время","Цена ↓, дата, время","Арендатор, дата, время"});sort.SelectedIndex=0;
-            top.Controls.AddRange(new Control[]{search,status,zone,new Label{Text="С",AutoSize=true},from,new Label{Text="По",AutoSize=true},to,sort,Button("Обновить",Reload)});
+            slotFilter.Items.Add("Всё время");
+            foreach(var slot in TrainingSchedule.Slots)slotFilter.Items.Add(slot.Label);
+            slotFilter.SelectedIndex=0;
+            string[] names=OwnOnly?new[]{"—","Дата","Время","Зона","Статус","Цена","Арендатор","ID"}:new[]{"—","Дата","Время","Зона","Статус","Цена","Арендатор","ID","Логин"};
+            for(int i=0;i<3;i++){sortFields[i].Items.AddRange(names);sortFields[i].SelectedIndex=i+1;}
+            Label Caption(string value)=>new(){Text=value,AutoSize=true,Padding=new Padding(0,6,0,0)};
+            top.Controls.AddRange(new Control[]{search,status,zone,slotFilter,Caption("С"),from,Caption("По"),to});
+            top.SetFlowBreak(to,true);
+            top.Controls.AddRange(new Control[]{useMin,minPrice,useMax,maxPrice,Button("Сбросить",ResetFilters),Button("Обновить",Reload)});
+            top.SetFlowBreak(top.Controls[top.Controls.Count-1],true);
+            for(int i=0;i<3;i++){top.Controls.Add(Caption($"Сортировка {i+1}"));top.Controls.Add(sortFields[i]);top.Controls.Add(descending[i]);}
+            top.SetFlowBreak(descending[2],true);top.Controls.Add(filterHint);
+            minPrice.Enabled=maxPrice.Enabled=false;
             search.TextChanged+=(_,_)=>Filter(); status.SelectedIndexChanged+=(_,_)=>Filter();zone.SelectedIndexChanged+=(_,_)=>Filter();
-            sort.SelectedIndexChanged+=(_,_)=>Filter();from.ValueChanged+=(_,_)=>Filter();to.ValueChanged+=(_,_)=>Filter();
+            slotFilter.SelectedIndexChanged+=(_,_)=>Filter();from.ValueChanged+=(_,_)=>Filter();to.ValueChanged+=(_,_)=>Filter();
+            useMin.CheckedChanged+=(_,_)=>{minPrice.Enabled=useMin.Checked;Filter();};
+            useMax.CheckedChanged+=(_,_)=>{maxPrice.Enabled=useMax.Checked;Filter();};
+            minPrice.ValueChanged+=(_,_)=>Filter();maxPrice.ValueChanged+=(_,_)=>Filter();
+            foreach(var field in sortFields)field.SelectedIndexChanged+=(_,_)=>Filter();
+            foreach(var direction in descending)direction.CheckedChanged+=(_,_)=>Filter();
             grid.BackgroundColor=Color.FromArgb(226,242,251); grid.BorderStyle=BorderStyle.None;
             grid.EnableHeadersVisualStyles=false;grid.ColumnHeadersDefaultCellStyle.BackColor=Color.FromArgb(26,87,123);grid.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;
             grid.DefaultCellStyle.ForeColor=Color.FromArgb(12,34,57);
@@ -97,19 +121,29 @@ namespace LP_PopovD_App
             if(deleteButton!=null)deleteButton.Enabled=allowed&&x!.Status=="Отменён";
             hint.Text=x==null?"Выберите заказ в таблице.":x.Status=="Новый"?"Ожидает подтверждения менеджером.":x.Status=="Подтверждён"?"Получение доступно владельцу после окончания сеанса.":"Заказ завершён или отменён.";
         }
+        private void ResetFilters()
+        {
+            updatingFilters=true;
+            try
+            {
+                search.Clear();status.SelectedIndex=0;zone.SelectedIndex=0;slotFilter.SelectedIndex=0;
+                from.Checked=to.Checked=false;useMin.Checked=useMax.Checked=false;
+                minPrice.Value=maxPrice.Value=0;
+                for(int i=0;i<3;i++){sortFields[i].SelectedIndex=i+1;descending[i].Checked=false;}
+            }
+            finally{updatingFilters=false;}
+            Filter();
+        }
         private void Filter()
         {
-            string q=search.Text.Trim();
-            var list=orders.Where(x=>q.Length==0||x.Tenant.Contains(q,StringComparison.CurrentCultureIgnoreCase)||(!OwnOnly&&x.Login.Contains(q,StringComparison.CurrentCultureIgnoreCase))||x.Date.ToString("dd.MM.yyyy").Contains(q,StringComparison.OrdinalIgnoreCase)||x.Id.ToString().Contains(q,StringComparison.OrdinalIgnoreCase))
-                .Where(x=>status.SelectedIndex<=0||x.Status==(string)status.SelectedItem!)
-                .Where(x=>zone.SelectedIndex<=0||x.Zones==zone.SelectedIndex)
-                .Where(x=>(!from.Checked||x.Date>=from.Value.Date)&&(!to.Checked||x.Date<=to.Value.Date));
-            visible=(sort.SelectedIndex switch {
-                1=>list.OrderBy(x=>x.Status).ThenBy(x=>x.Date).ThenBy(x=>x.Slot),
-                2=>list.OrderByDescending(x=>x.Price).ThenBy(x=>x.Date).ThenBy(x=>x.Slot),
-                3=>list.OrderBy(x=>x.Tenant).ThenBy(x=>x.Date).ThenBy(x=>x.Slot),
-                _=>list.OrderBy(x=>x.Date).ThenBy(x=>x.Slot).ThenBy(x=>x.Zones)
-            }).ToList();
+            if(updatingFilters)return;
+            var filter=new OrderFilter(search.Text,status.SelectedIndex>0?status.SelectedItem?.ToString():null,
+                zone.SelectedIndex>0?zone.SelectedIndex:null,slotFilter.SelectedIndex>0?slotFilter.SelectedIndex-1:null,
+                from.Checked?from.Value.Date:null,to.Checked?to.Value.Date:null,
+                useMin.Checked?minPrice.Value:null,useMax.Checked?maxPrice.Value:null);
+            var keys=sortFields.Select((field,i)=>new OrderSort((OrderSortField)Math.Max(0,field.SelectedIndex),descending[i].Checked)).ToArray();
+            filterHint.Text=filter.Error??"Поиск по нескольким полям: слова могут находиться в разных столбцах.";
+            visible=OrderQuery.Apply(orders,filter,keys,OwnOnly?actor.Id:null);
             Guid? selected=grid.CurrentRow?.Cells[0].Value is Guid id?id:null;
             grid.Rows.Clear();
             foreach(var x in visible)grid.Rows.Add(x.Id,x.Date.ToString("dd.MM.yyyy"),TrainingSchedule.Slots[x.Slot].Label,Zones(x.Zones),x.Tenant,x.Status,x.Price.ToString("N2"),x.Login);
@@ -118,7 +152,7 @@ namespace LP_PopovD_App
                 int index=visible.FindIndex(x=>x.Id==selected.Value);
                 if(index>=0){grid.CurrentCell=grid.Rows[index].Cells[0];grid.Rows[index].Selected=true;}
             }
-            summary.Text=$"Записей: {visible.Count} · сумма: {visible.Sum(x=>x.Price):N2} ₽";
+            summary.Text=visible.Count==0?"По заданным условиям заказов не найдено.":$"Записей: {visible.Count} · сумма: {visible.Sum(x=>x.Price):N2} ₽";
             UpdateActions();
         }
         internal static string Zones(int z)=>z==3?"Обе зоны":$"Зона {z}";
