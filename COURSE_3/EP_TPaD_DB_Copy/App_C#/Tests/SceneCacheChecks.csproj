@@ -15,12 +15,14 @@
     <Compile Include="../App/RinkTypography.cs" />
     <Compile Include="../App/SceneSurfaceCache.cs" />
     <PackageReference Include="Npgsql" Version="10.0.0" />
+    <PackageReference Include="PDFsharp-GDI" Version="6.2.4" />
     <Compile Include="../App/HockeyModels.cs" />
     <Compile Include="../App/HockeyRepository.cs" />
     <Compile Include="../App/OrdersForm.cs" />
     <Compile Include="../App/UserProfileForm.cs" />
     <Compile Include="../App/RolesForm.cs" />
     <Compile Include="../App/OrderExcel.cs" />
+    <Compile Include="../App/OrderPdf.cs" />
     <Compile Include="../App/ScheduleBoard.cs" />
     <Compile Include="../App/TrainingSchedule.cs" />
     <Compile Include="../App/TrainingBookingStore.cs" />

@@ -53,7 +53,8 @@ namespace LP_PopovD_App
             if(OwnOnly){receiveButton=Button("Подтвердить получение",()=>Change("receive"));actions.Controls.Add(receiveButton);}
             if(OwnOnly||initialRole=="administrator"){editButton=Button(OwnOnly?"Изменить арендатора":"Изменить данные и цену",Edit);actions.Controls.Add(editButton);}
             if(initialRole=="administrator"){deleteButton=Button("Удалить отменённый",()=>Change("delete"));actions.Controls.Add(deleteButton);}
-            actions.Controls.Add(Button("Excel (.xlsx)",Export));
+            actions.Controls.Add(Button("Excel (.xlsx)",()=>Export(false)));
+            actions.Controls.Add(Button("PDF (.pdf)",()=>Export(true)));
             actions.Controls.Add(Button("Закрыть",Close));actions.Controls.Add(summary);
             if(OwnOnly)grid.Columns[7].Visible=false;
             actions.Controls.Add(hint);grid.SelectionChanged+=(_,_)=>UpdateActions();
@@ -134,13 +135,21 @@ namespace LP_PopovD_App
             if(d.ShowDialog(this)!=DialogResult.OK)return;
             db.Change(login,x.Id,"edit",tenant.Text,initialRole=="administrator"?price.Value:null);Reload();
         }
-        private void Export()
+        private void Export(bool pdf)
         {
-            Reload();
-            using var dialog=new SaveFileDialog{Filter="Excel (*.xlsx)|*.xlsx",FileName=OwnOnly?"MyHockeyOrders.xlsx":"HockeyOrders.xlsx",AddExtension=true,DefaultExt="xlsx"};
+            Reload(); // Повторная проверка роли и актуальных данных перед экспортом.
+            if(visible.Count==0){MessageBox.Show(this,"Нет заказов по выбранным фильтрам.","Отчёт",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
+            string ext=pdf?"pdf":"xlsx";
+            using var dialog=new SaveFileDialog{Filter=pdf?"PDF (*.pdf)|*.pdf":"Excel (*.xlsx)|*.xlsx",
+                FileName=(OwnOnly?"MyHockeyOrders":"HockeyOrders")+"."+ext,AddExtension=true,DefaultExt=ext,OverwritePrompt=true};
             if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-            OrderExcel.Write(dialog.FileName,visible);
-            MessageBox.Show(this,"Отчёт сохранён.","Excel",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            // После диалога сохранения ещё раз получаем разрешённую выборку.
+            Reload();
+            if(visible.Count==0)throw new InvalidOperationException("Нет заказов по выбранным фильтрам.");
+            var snapshot=visible.ToArray();
+            if(pdf) OrderPdf.Write(dialog.FileName,snapshot,OwnOnly?"Мои заказы":"Все заказы",actor.Login,RoleLabel(actor.Role));
+            else OrderExcel.Write(dialog.FileName,snapshot);
+            MessageBox.Show(this,$"Отчёт сохранён. Записей: {snapshot.Length}.",pdf?"PDF":"Excel",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
     }
 }

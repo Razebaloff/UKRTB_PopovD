@@ -70,6 +70,16 @@ internal static class WinFormsChecks
             checks += ButtonDpiChecks.Run();
             checks += VerificationRevealChecks.Run();
             checks += VisualFeedbackChecks.Run();
+            string reportPath=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".pdf");
+            try
+            {
+                var reportRows=Enumerable.Range(0,70).Select(i=>new HockeyOrder(Guid.NewGuid(),new DateTime(2027,1,1),i%11,3,new string('Я',80),"Новый",1234.50m,"test",1)).ToArray();
+                OrderPdf.Write(reportPath,reportRows,"Мои заказы","test","Пользователь");
+                using var pdf=PdfSharp.Pdf.IO.PdfReader.Open(reportPath,PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+                if(pdf.PageCount<2)throw new InvalidOperationException("PDF: нет разбиения на страницы.");
+                checks++;
+            }
+            finally{if(File.Exists(reportPath))File.Delete(reportPath);}
             if (drawingExceptions != 0)
                 throw new InvalidOperationException("Исключения отрисовки: " + drawingExceptions);
             Console.WriteLine($"Passed: {checks} native WinForms paint cycles; drawing exceptions: 0.");
