@@ -2,12 +2,13 @@ using System.Numerics;
 
 namespace Verdant.Core;
 
+public enum TargetPriority { First, Last, Strongest, Closest }
 public enum TowerKind { Ranger, Rune, Grove, Guard }
 public enum EnemyKind { Raider, Hound, Shield, Wisp, Shaman, Beetle, Brute, Wraith, Brood, Colossus, Oracle, Sovereign }
 public enum BattleMode { Campaign, Heroic, Iron, Endless }
 public enum BattleState { Playing, Victory, Defeat }
 public enum DamageKind { Physical, Magic, Pure }
-public enum EffectKind { Arrow, Magic, Rock, Slash, Burst, Frost, Heal, Gold, Spawn, Leak }
+public enum EffectKind { Arrow, Magic, Rock, Slash, Burst, Frost, Heal, Gold, Spawn, Leak, DefeatEnemy }
 
 public sealed class Route
 {
