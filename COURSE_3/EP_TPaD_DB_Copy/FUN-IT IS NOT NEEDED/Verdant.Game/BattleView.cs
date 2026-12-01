@@ -190,7 +190,8 @@ internal sealed partial class GameWindow
                 else
                 {
                     Art.Text(g, Content.BranchTips[(int)tower.Kind][tower.Branch], 985, 312, 14, Art.Mint, width: 270, height: 53);
-                    Button(g, new(983, 385, 273, 49), tower.Skill == 3 ? "Усиление: 3/3" : $"Усиление {tower.Skill + 1}/3: {tower.SkillCost} ●", () => b.ImproveSkill(tower), tower.Skill < 3 && b.Gold >= tower.SkillCost && !paused, tip: "Ускоряет стрельбу и усиливает эффект специализации; стража быстрее возрождается.", textSize: 13);
+                    Button(g, new(983, 370, 273, 43), tower.Skill == 3 ? "Усиление: 3/3" : $"Усиление {tower.Skill + 1}/3: {tower.SkillCost} ●", () => b.ImproveSkill(tower), tower.Skill < 3 && b.Gold >= tower.SkillCost && !paused, tip: "Ускоряет стрельбу и усиливает эффект специализации; стража быстрее возрождается.", textSize: 13);
+                    Button(g, new(983, 421, 273, 42), tower.Mastery == 2 ? "Мастерство: 2/2" : $"Мастерство {tower.Mastery + 1}/2: {tower.MasteryCost} ●", () => b.ImproveMastery(tower), tower.Mastery < 2 && b.Gold >= tower.MasteryCost && !paused && b.State == BattleState.Playing, tip: "Отдельное усиление выбранной специализации: яд, дальность, цепь, мороз, взрыв или здоровье и урон бойцов.", textSize: 13);
                 }
                 if (tower.Kind == TowerKind.Guard) Button(g, new(983, 471, 273, 44), "Указать точку сбора", () => { rallyMode = !rallyMode; spell = -1; heroSelection = 0; }, !paused, rallyMode, "Нажмите на дорогу в пределах радиуса казармы.");
                 if (tower.Kind != TowerKind.Guard)
