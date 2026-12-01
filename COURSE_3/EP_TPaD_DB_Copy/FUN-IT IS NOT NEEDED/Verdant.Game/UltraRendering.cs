@@ -118,16 +118,43 @@ internal sealed partial class GameWindow
         }
     }
 
-    internal void ValidateRendering()
+    internal void ValidateRendering(bool full32K)
     {
         timer.Stop();
         string dir = Path.Combine(Path.GetTempPath(), "VerdantRender-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
+            if (full32K)
+            {
+                string ultra = Path.Combine(dir, "full32k.png");
+                RenderPng(ultra, UltraWidth, UltraHeight);
+                using var image = File.OpenRead(ultra);
+                Span<byte> header = stackalloc byte[24];
+                image.ReadExactly(header);
+                if (BinaryPrimitives.ReadInt32BigEndian(header[16..20]) != UltraWidth ||
+                    BinaryPrimitives.ReadInt32BigEndian(header[20..24]) != UltraHeight)
+                    throw new InvalidDataException("Incorrect 32K PNG dimensions.");
+                image.Seek(-12, SeekOrigin.End);
+                Span<byte> end = stackalloc byte[12];
+                image.ReadExactly(end);
+                if (!end[4..8].SequenceEqual("IEND"u8))
+                    throw new InvalidDataException("Incomplete 32K PNG.");
+            }
             foreach (bool battleScene in new[] { false, true })
             {
-                if (battleScene) StartBattle();
+                if (battleScene)
+                {
+                    StartBattle();
+                    using var frame = new Bitmap(2560, 1440);
+                    using var surface = Graphics.FromImage(frame);
+                    scale = 2;
+                    ConfigureGraphics(surface, true);
+                    surface.ScaleTransform(scale, scale);
+                    RenderScene(surface);
+                    if (terrain is null || terrain.Width != 1920 || terrain.Height != 1280)
+                        throw new InvalidDataException("Terrain cache is not native resolution.");
+                }
                 string path = Path.Combine(dir, battleScene ? "battle.png" : "title.png");
                 RenderPng(path, 2560, 1440);
                 using var result = new Bitmap(path);
