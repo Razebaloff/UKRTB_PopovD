@@ -34,6 +34,12 @@ try
     }
     catch (InvalidOperationException) { tests++; }
     Check(!registration.RegistrationCodeRequested && delivered == null, "Incomplete profile rejected before OTP");
+    foreach(var invalid in new[]{("", "strong-password-0123", "x@example.com"),("Test", "short", "x@example.com"),("Test", "strong-password-0123", "invalid-mail"),("Test", new string('a',129), "x@example.com")})
+    {
+        try { await registration.RequestRegistrationAsync(invalid.Item1,invalid.Item2,invalid.Item3,profile); throw new Exception("Invalid registration accepted"); }
+        catch(InvalidOperationException){tests++;}
+        Check(!registration.RegistrationCodeRequested && delivered==null,"Invalid credentials rejected before OTP");
+    }
     await registration.RequestRegistrationAsync("HockeyPlayer", "strong-password-0123", "player@example.com", profile);
     Check(registration.RegistrationCodeRequested, "Registration code requested");
     Check(deliveredTo == "player@example.com" && delivered?.Length == 6 &&
