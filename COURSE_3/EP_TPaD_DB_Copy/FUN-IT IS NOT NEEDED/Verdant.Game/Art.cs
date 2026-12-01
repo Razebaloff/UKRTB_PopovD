@@ -103,6 +103,38 @@ internal static class Art
             Line(g, Gold, 2, new(x + 28, y - 4), new(x + 28, y - h - 12));
             Polygon(g, accent, new(x + 29, y - h - 12), new(x + 47, y - h - 7), new(x + 29, y - h + 3));
         }
+        // Masonry and trim add depth to the original silhouettes.
+        if (kind is 1 or 3)
+        {
+            for (int row = 1; row <= level + 1; row++)
+            {
+                float sy = y - 10 - row * 6;
+                Line(g, Alpha(Ink, .30f), 1, new(x - 10, sy), new(x + 10, sy));
+                Line(g, Alpha(Cream, .20f), 1, new(x + (row % 2 == 0 ? -4 : 4), sy), new(x + (row % 2 == 0 ? -4 : 4), sy + 4));
+            }
+        }
+        else if (kind == 0)
+        {
+            for (int row = 0; row < 3; row++)
+            {
+                float sy = y - h - 17 + row * 6;
+                float half = 6 + row * 6;
+                Line(g, Alpha(Ink, .30f), 1, new(x - half, sy), new(x + half, sy));
+            }
+        }
+        if (level >= 3)
+        {
+            Line(g, Alpha(Gold, .75f), 2, new(x - 20, y - 12), new(x + 20, y - 12));
+            Ellipse(g, accent, x - 24, y - 16, 5, 5);
+            Ellipse(g, accent, x + 19, y - 16, 5, 5);
+        }
+        if (branch >= 0)
+        {
+            Color crest = branch == 0 ? Gold : Color.FromArgb(154, 198, 250);
+            Line(g, Ink, 2, new(x - 24, y - h + 4), new(x - 24, y - h - 20));
+            Polygon(g, crest, new(x - 24, y - h - 20), new(x - 39, y - h - 15), new(x - 24, y - h - 7));
+            Line(g, Alpha(Cream, .6f), 1, new(x - 36, y - h - 15), new(x - 25, y - h - 15));
+        }
         for (int i = 0; i < level; i++) Ellipse(g, Gold, x - level * 4 + i * 8, y + 8, 5, 5);
         if (branch >= 0) Star(g, new(x + 23, y - 42), 7, branch == 0 ? Gold : Color.FromArgb(167, 190, 255));
     }
