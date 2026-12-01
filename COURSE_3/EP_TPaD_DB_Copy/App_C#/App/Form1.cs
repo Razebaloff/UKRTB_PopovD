@@ -31,6 +31,7 @@ namespace LP_PopovD_App
         private readonly RememberedLoginStore preferences = new();
         private LoginSuccessFrames? loginSuccess;
         private bool successPreparing;
+        private CancellationTokenSource? successPreparation;
         private VerificationRevealDrawing? verificationReveal;
         private TitleGlowDrawing? titleGlow;
         private bool titleGlowMenu;
@@ -528,6 +529,7 @@ namespace LP_PopovD_App
             transitionRenderer?.Dispose(); transitionRenderer = null;
             transitionFrom?.Dispose(); transitionTo?.Dispose(); transitionFrom = transitionTo = null;
             stickBackdrop?.Dispose(); stickBackdrop = null;
+            successPreparation?.Cancel();
             loginSuccess?.Dispose(); loginSuccess = null;
             verificationReveal?.Dispose(); verificationReveal = null;
             stickAnimation.Cancel(); stickClock.Stop();
@@ -1150,18 +1152,30 @@ namespace LP_PopovD_App
                 var cache=surfaces;
                 string name=successLogin;
                 successPreparing=true;successFromRegistration=registration;
+                var cancellation=new CancellationTokenSource();
+                successPreparation=cancellation;
                 HideScreenControls();
-                var ready=await Task.Run(()=>{
-                    var drawing=new LoginSuccessDrawing(size,before,clean,name,registration);
-                    try{return new LoginSuccessFrames(drawing,size);}
-                    catch{drawing.Dispose();throw;}
-                });
+                LoginSuccessFrames ready;
+                try
+                {
+                    ready=await Task.Run(()=>{
+                        using var drawing=new LoginSuccessDrawing(size,before,clean,name,registration);
+                        return new LoginSuccessFrames(drawing,size,cancellation.Token);
+                    });
+                }
+                finally
+                {
+                    if(ReferenceEquals(successPreparation,cancellation))successPreparation=null;
+                    cancellation.Dispose();
+                }
                 if(cache!=surfaces||IsDisposed||Disposing){ready.Dispose();return;}
                 successPreparing=false;
                 loginSuccess=ready;
             }
             catch
             {
+                // На отмене из-за смены размера старый запрос не меняет новую сцену.
+                if (IsDisposed || Disposing) return;
                 successPreparing=false;
                 before.Dispose();
                 clean.Dispose();
@@ -1209,6 +1223,7 @@ namespace LP_PopovD_App
         {
             if (successTimer == null) return;
             successTimer.Stop(); successClock.Reset();
+            successPreparation?.Cancel();
             loginSuccess?.Dispose(); loginSuccess = null;
             successPreparing=false;
             successFromRegistration = false;
