@@ -24,6 +24,11 @@ jobs:
         run: dotnet run --project Verdant.Checks -c Release
       - name: Publish Windows game
         run: dotnet publish Verdant.Game -c Release -r win-x64 --self-contained false -o "${{ runner.temp }}/VerdantGuard"
+      - name: Validate native and 32K rendering
+        run: |
+          $game = Join-Path "${{ runner.temp }}" "VerdantGuard/VerdantGuard.exe"
+          $check = Start-Process -FilePath $game -ArgumentList '--render-check','--full-32k' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Rendering checks failed: $($check.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
           name: VerdantGuard-win-x64
