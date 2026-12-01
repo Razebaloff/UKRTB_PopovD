@@ -28,14 +28,16 @@ internal sealed partial class GameWindow
         if (terrain is null || terrainScale != wanted || !ReferenceEquals(terrainMap, map))
         {
             terrain?.Dispose(); terrain = null;
-            using var next = new Bitmap((int)(960 * wanted), (int)(640 * wanted), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-            using (var buffer = Graphics.FromImage(next))
+            var next = new Bitmap((int)(960 * wanted), (int)(640 * wanted), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            try
             {
+                using var buffer = Graphics.FromImage(next);
                 ConfigureGraphics(buffer, true);
                 buffer.ScaleTransform(wanted, wanted);
                 PaintTerrain(buffer, map);
             }
-            terrain = (Bitmap)next.Clone(); terrainScale = wanted; terrainMap = map;
+            catch { next.Dispose(); throw; }
+            terrain = next; terrainScale = wanted; terrainMap = map;
         }
         g.DrawImage(terrain!, new RectangleF(0, 0, 960, 640), new RectangleF(0, 0, terrain!.Width, terrain.Height), GraphicsUnit.Pixel);
     }
