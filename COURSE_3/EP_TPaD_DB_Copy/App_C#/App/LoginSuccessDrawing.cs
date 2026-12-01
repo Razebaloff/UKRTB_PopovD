@@ -15,6 +15,7 @@ namespace LP_PopovD_App
         private readonly SnowSeed[] dust = SnowDrawing.Seeds(380, 81230);
         private readonly PointF[][] dustPaths;
         private static readonly PointF[][] ribbonPaths=PrepareRibbonPaths();
+        private readonly PointF[] ribbonFrame=new PointF[29];
         private const float DustStepSeconds = .03f;
         private readonly SnowSeed[] wind = SnowDrawing.Seeds(252, 81624);
         private readonly SnowSeed[] squall = SnowDrawing.Seeds(176, 73591);
@@ -152,10 +153,11 @@ namespace LP_PopovD_App
 
                 // Один LockBits на панель; кусочки имеют размер отдельного пикселя,
                 // а не видимого прямоугольного тайла.
+                Span<float> opacityTable=stackalloc float[256];
+                for(int k=0;k<256;k++)opacityTable[k]=SnowDrawing.Smooth((k/255f-dissolve)*11f+.5f);
                 for (int k = 0; k < original.Length; k++)
                 {
-                    float limit = thresholds[k] / 255f;
-                    float opacity = SnowDrawing.Smooth((limit - dissolve) * 11f + .5f);
+                    float opacity=opacityTable[thresholds[k]];
                     uint pixel = unchecked((uint)original[k]);
                     int a = (int)(pixel >> 24);
                     int outA = (int)(a * opacity);
@@ -346,7 +348,7 @@ namespace LP_PopovD_App
             if (glowStrength > .001f)
             {
                 float extension = .70f + .30f * SnowDrawing.Smooth((time - .86f) / .42f);
-                light.Draw(g, position, glowStrength, extension, alpha);
+                light.Draw(g, displaySize, canvas, position, glowStrength, extension);
                 DrawSprite(g, glow, position, grow, squash, glowStrength * .48f, alpha);
             }
             if (printedStrength > 0)
@@ -522,16 +524,15 @@ namespace LP_PopovD_App
                 for (int band = 0; band < 7; band++)
                 {
                     ribbon.Reset();
-                    PointF prev=PointF.Empty;
                     var points=ribbonPaths[side*7+band];
                     for(int k=0;k<points.Length;k++)
                     {
                         float p=k/28f;
                         PointF point=points[k];
                         point.X+=MathF.Sin(time*8.3f+band*1.4f+p*13f)*6.5f*MathF.Sin(p*MathF.PI);
-                        if(k==0)ribbon.StartFigure();else ribbon.AddLine(prev,point);
-                        prev=point;
+                        ribbonFrame[k]=point;
                     }
+                    ribbon.AddLines(ribbonFrame);
                     vapor.Color = Color.FromArgb((int)(7 * intensity), 178, 226, 250);
                     vapor.Width = 66 + band % 3 * 21;
                     g.DrawPath(vapor, ribbon);
@@ -744,16 +745,29 @@ namespace LP_PopovD_App
             lock (gate) { if (!disposed) finishSoon = true; }
         }
 
+        [DllImport("winmm.dll",ExactSpelling=true)]
+        private static extern uint timeBeginPeriod(uint period);
+        [DllImport("winmm.dll",ExactSpelling=true)]
+        private static extern uint timeEndPeriod(uint period);
+
         private async Task ProduceAsync(Action frameReady)
         {
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1d / 60));
-            int frames = 0;
-            double totalMs = 0, maxMs = 0;
+            const double interval=1000d/60d;
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            var samples=new List<double>(160);
+            bool preciseTimer=false;
+            int frames=0;
+            double totalMs=0,maxMs=0;
             try
             {
-                while (await timer.WaitForNextTickAsync().ConfigureAwait(false))
+                // На Windows стандартная точность таймера может пропускать
+                // целый 16-мс интервал; запрос действителен только при анимации.
+                preciseTimer=OperatingSystem.IsWindows()&&timeBeginPeriod(1)==0;
+                double next=interval;
+                while(true)
                 {
+                    double wait=next-clock.Elapsed.TotalMilliseconds;
+                    if(wait>0)await Task.Delay(Math.Max(1,(int)Math.Ceiling(wait))).ConfigureAwait(false);
                     float time;
                     lock (gate)
                     {
@@ -764,7 +778,7 @@ namespace LP_PopovD_App
                     long start = System.Diagnostics.Stopwatch.GetTimestamp();
                     using (Graphics g = Graphics.FromImage(back)) drawing.Draw(g, time);
                     double ms = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-                    frames++; totalMs += ms; maxMs = Math.Max(maxMs, ms);
+                    frames++; totalMs += ms; maxMs = Math.Max(maxMs, ms); samples.Add(ms);
                     lock (gate)
                     {
                         if (disposed) break;
@@ -773,6 +787,8 @@ namespace LP_PopovD_App
                     }
                     frameReady();
                     if (time >= LoginSuccessDrawing.DurationMilliseconds) break;
+                    // Абсолютная сетка времени, без накопления задержки от Task.Delay.
+                    next=(Math.Floor(clock.Elapsed.TotalMilliseconds/interval)+1)*interval;
                 }
             }
             catch (Exception e)
@@ -787,7 +803,10 @@ namespace LP_PopovD_App
                     rendering = false;
                     if (disposed) Release();
                 }
-                System.Diagnostics.Debug.WriteLine($"Login renderer: {frames} frames; mean {totalMs / Math.Max(1, frames):F2} ms; max {maxMs:F2} ms");
+                if(preciseTimer)timeEndPeriod(1);
+                samples.Sort();
+                double p95=samples.Count==0?0:samples[Math.Clamp((int)Math.Ceiling(samples.Count*.95)-1,0,samples.Count-1)];
+                System.Diagnostics.Trace.WriteLine($"Login renderer: {frames} frames; mean {totalMs/Math.Max(1,frames):F2} ms; p95 {p95:F2} ms; max {maxMs:F2} ms");
             }
         }
 

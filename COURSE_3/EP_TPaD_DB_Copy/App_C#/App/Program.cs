@@ -14,6 +14,11 @@ namespace LP_PopovD_App
                     {
                         if (args.Length is < 2 or > 3)
                             throw new ArgumentException("Экспорт: --export-all папка [ширина] или --export-entry|--export-login|--export-registration|--export-menu файл.png [ширина].");
+                        if(args[0]=="--benchmark-login")
+                        {
+                            LoginRenderBenchmark.Run(args[1],args.Length==3?int.Parse(args[2]):1920);
+                            return 0;
+                        }
                         int width = args.Length == 3 ? int.Parse(args[2]) : SceneExport.Width32K;
                         if (args[0] == "--export-all") SceneExport.SaveAll(args[1], width);
                         else if (SceneExport.TryGetScreen(args[0], out AppScreen screen)) SceneExport.Save(args[1], screen, width);
