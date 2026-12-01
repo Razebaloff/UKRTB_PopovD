@@ -19,6 +19,7 @@ public sealed class Enemy
     public float AttackTimer { get; set; }
     public float AbilityTimer { get; set; } = 3;
     public float WalkPhase { get; set; }
+    public float MoveBlend { get; set; }
     public float AttackAnimation { get; set; }
     public float HitFlash { get; set; }
     public float Facing { get; set; } = 1;
@@ -63,6 +64,7 @@ public sealed class Ally
     public float Life { get; set; } = float.PositiveInfinity;
     public float Stun { get; set; }
     public float WalkPhase { get; set; }
+    public float MoveBlend { get; set; }
     public float AttackAnimation { get; set; }
     public float HitFlash { get; set; }
     public float Facing { get; set; } = 1;
