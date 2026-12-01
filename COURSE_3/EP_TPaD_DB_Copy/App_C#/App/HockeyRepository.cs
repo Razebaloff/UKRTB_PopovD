@@ -82,14 +82,10 @@ namespace LP_PopovD_App
             while(r.Read()) rows.Add(new(r.GetInt64(0),r.GetString(1),r.GetString(2)));
             return rows;
         }
-        internal void SetRole(string login,long id,string role)
-        {
-            var actor=Actor(login);
-            using var c=Open();using var q=Cmd(c,"SELECT public.hockey_set_role(@a,@t,@r)",("a",actor.Id),("t",id),("r",role));q.ExecuteNonQuery();
-        }
         internal void Book(string login,DateTime date,int slot,int zones,string tenant)
         {
             var actor=Actor(login);
+            if(actor.Role!="user")throw new InvalidOperationException("Бронирование доступно только пользователю.");
             using var c=Open();
             using var q=Cmd(c,"SELECT public.hockey_create_booking(@id,@a,@d,@s,@z,@t)",("id",Guid.NewGuid()),("a",actor.Id),("d",DateOnly.FromDateTime(date)),("s",slot),("z",zones),("t",tenant));
             q.ExecuteNonQuery();
@@ -111,7 +107,9 @@ namespace LP_PopovD_App
         internal void Change(string login,Guid id,string action,string? tenant=null,decimal? price=null)
         {
             var actor=Actor(login);
-            if(actor.Role=="user"&&(action is not ("edit" or "cancel" or "receive") || price.HasValue))
+            if((actor.Role=="user"&&(action is not ("edit" or "cancel" or "receive") || price.HasValue)) ||
+               (actor.Role=="manager"&&(action is not ("confirm" or "cancel") || price.HasValue)) ||
+               (actor.Role=="administrator"&&action is not ("edit" or "cancel" or "delete")))
                 throw new InvalidOperationException("Недостаточно прав для операции.");
             using var c=Open();
             using var q=Cmd(c,"SELECT public.hockey_change_booking(@a,@id,@action,@tenant,@price)",("a",actor.Id),("id",id),("action",action));

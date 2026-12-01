@@ -9,7 +9,7 @@ namespace LP_PopovD_App
         private HockeyActor actor;
         private readonly string initialRole;
         private bool OwnOnly => initialRole == "user";
-        private Button? editButton, cancelButton, receiveButton;
+        private Button? editButton, cancelButton, receiveButton, confirmButton, deleteButton;
         private readonly Label hint = new(){AutoSize=true,ForeColor=Color.FromArgb(176,214,235),Margin=new Padding(4,10,4,4)};
         private IReadOnlyList<HockeyOrder> orders=Array.Empty<HockeyOrder>();
         private List<HockeyOrder> visible=new();
@@ -29,17 +29,12 @@ namespace LP_PopovD_App
         {
             this.login=login; actor=db.Actor(login); initialRole=actor.Role;
             if(userOnly && !OwnOnly) throw new InvalidOperationException("Роль изменилась. Войдите заново.");
-            Text=OwnOnly?"Территория хоккея — мои заказы":"Территория хоккея — профиль и заказы";
+            Text=OwnOnly?"Территория хоккея — мои заказы":actor.Role=="manager"?"Территория хоккея — обработка заказов":"Территория хоккея — администрирование заказов";
             StartPosition=FormStartPosition.CenterParent; Size=new Size(1220,720); MinimumSize=new Size(860,520);
             BackColor=Color.FromArgb(12,34,57); ForeColor=Color.White; Font=new Font("Segoe UI",10);
-            var top=new FlowLayoutPanel{Dock=DockStyle.Top,Height=OwnOnly?114:132,AutoScroll=true,WrapContents=true,Padding=new Padding(10)};
+            var top=new FlowLayoutPanel{Dock=DockStyle.Top,Height=114,AutoScroll=true,WrapContents=true,Padding=new Padding(10)};
             top.Controls.Add(new Label{AutoSize=true,Text=OwnOnly?"МОИ ЗАКАЗЫ  ·  "+actor.Login+"  ·  Только ваши бронирования":actor.Login+" · "+RoleLabel(actor.Role)+" · "+actor.Email,Padding=new Padding(0,6,8,0)});
-            if(!OwnOnly)
-            {
-                last.Text=actor.Last; first.Text=actor.First; middle.Text=actor.Middle;
-                top.Controls.AddRange(new Control[]{last,first,middle,Button("Сохранить профиль",()=>{db.Profile(login,last.Text,first.Text,middle.Text);Reload();})});
-            }
-            else search.PlaceholderText="Арендатор / дата / ID";
+            if(OwnOnly) search.PlaceholderText="Арендатор / дата / ID";
             top.SetFlowBreak(top.Controls[top.Controls.Count-1],true);
             status.Items.AddRange(new object[]{"Все статусы","Новый","Подтверждён","Отменён","Получен"}); status.SelectedIndex=0;
             zone.Items.AddRange(new object[]{"Все зоны","Зона 1","Зона 2","Обе зоны"}); zone.SelectedIndex=0;
@@ -53,18 +48,15 @@ namespace LP_PopovD_App
             foreach(var name in new[]{"ID","Дата","Время","Зоны","Арендатор","Статус","Цена, ₽","Логин"})
             {var i=grid.Columns.Add(name,name);grid.Columns[i].SortMode=DataGridViewColumnSortMode.NotSortable;}
             grid.Columns[0].FillWeight=150;
-            if(actor.Role!="user") actions.Controls.Add(Button("Подтвердить",()=>Change("confirm")));
-            cancelButton=Button(OwnOnly?"Отменить заказ":"Отменить",()=>Change("cancel")); actions.Controls.Add(cancelButton);
-            receiveButton=Button(OwnOnly?"Подтвердить получение":"Получен",()=>Change("receive")); actions.Controls.Add(receiveButton);
-            editButton=Button(OwnOnly?"Изменить арендатора":"Изменить",Edit); actions.Controls.Add(editButton);
-            if(actor.Role=="administrator")
-            {
-                actions.Controls.Add(Button("Удалить отменённый",()=>Change("delete")));
-                actions.Controls.Add(Button("Роли",()=>{using var roles=new RolesForm(login);roles.ShowDialog(this);Reload();}));
-            }
+            if(initialRole=="manager"){confirmButton=Button("Подтвердить заказ",()=>Change("confirm"));actions.Controls.Add(confirmButton);}
+            cancelButton=Button("Отменить заказ",()=>Change("cancel")); actions.Controls.Add(cancelButton);
+            if(OwnOnly){receiveButton=Button("Подтвердить получение",()=>Change("receive"));actions.Controls.Add(receiveButton);}
+            if(OwnOnly||initialRole=="administrator"){editButton=Button(OwnOnly?"Изменить арендатора":"Изменить данные и цену",Edit);actions.Controls.Add(editButton);}
+            if(initialRole=="administrator"){deleteButton=Button("Удалить отменённый",()=>Change("delete"));actions.Controls.Add(deleteButton);}
             actions.Controls.Add(Button("Excel (.xlsx)",Export));
             actions.Controls.Add(Button("Закрыть",Close));actions.Controls.Add(summary);
-            if(OwnOnly){grid.Columns[7].Visible=false;actions.Controls.Add(hint);grid.SelectionChanged+=(_,_)=>UpdateActions();}
+            if(OwnOnly)grid.Columns[7].Visible=false;
+            actions.Controls.Add(hint);grid.SelectionChanged+=(_,_)=>UpdateActions();
             Controls.Add(grid);Controls.Add(actions);Controls.Add(top);
             Reload();
             if(selectedOrder.HasValue)
@@ -88,16 +80,18 @@ namespace LP_PopovD_App
         }
         private void UpdateActions()
         {
-            if(!OwnOnly || editButton==null || cancelButton==null || receiveButton==null)return;
             HockeyOrder? x=grid.CurrentRow is {Index:>=0} row && row.Index<visible.Count?visible[row.Index]:null;
             DateTime now=TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow,"Ekaterinburg Standard Time");
-            bool own=x!=null&&x.Owner==actor.Id;
-            DateTime start=own?x!.Date.Date.Add(TrainingSchedule.Slots[x.Slot].Start.ToTimeSpan()):DateTime.MinValue;
-            DateTime end=own?x!.Date.Date.Add(TrainingSchedule.Slots[x.Slot].End.ToTimeSpan()):DateTime.MinValue;
-            editButton.Enabled=own&&x!.Status=="Новый";
-            cancelButton.Enabled=own&&(x!.Status is "Новый" or "Подтверждён")&&start>now;
-            receiveButton.Enabled=own&&x!.Status=="Подтверждён"&&end<=now;
-            hint.Text=x==null?"Выберите заказ в таблице.":x.Status=="Новый"?"Ожидает подтверждения менеджером.":x.Status=="Подтверждён"?"Получение доступно после окончания сеанса.":"Заказ завершён или отменён.";
+            bool allowed=x!=null&&(!OwnOnly||x.Owner==actor.Id);
+            DateTime start=allowed?x!.Date.Date.Add(TrainingSchedule.Slots[x.Slot].Start.ToTimeSpan()):DateTime.MinValue;
+            DateTime end=allowed?x!.Date.Date.Add(TrainingSchedule.Slots[x.Slot].End.ToTimeSpan()):DateTime.MinValue;
+            bool active=allowed&&(x!.Status is "Новый" or "Подтверждён");
+            if(editButton!=null)editButton.Enabled=active&&(!OwnOnly||x!.Status=="Новый");
+            if(cancelButton!=null)cancelButton.Enabled=active&&start>now;
+            if(receiveButton!=null)receiveButton.Enabled=allowed&&x!.Status=="Подтверждён"&&end<=now;
+            if(confirmButton!=null)confirmButton.Enabled=allowed&&x!.Status=="Новый"&&start>now;
+            if(deleteButton!=null)deleteButton.Enabled=allowed&&x!.Status=="Отменён";
+            hint.Text=x==null?"Выберите заказ в таблице.":x.Status=="Новый"?"Ожидает подтверждения менеджером.":x.Status=="Подтверждён"?"Получение доступно владельцу после окончания сеанса.":"Заказ завершён или отменён.";
         }
         private void Filter()
         {
@@ -122,14 +116,14 @@ namespace LP_PopovD_App
         private void Change(string action)
         {
             var x=Selected();
-            if(OwnOnly&&(x.Owner!=actor.Id || action is not ("cancel" or "receive"))) throw new InvalidOperationException("Операция недоступна.");
+            if((OwnOnly&&(x.Owner!=actor.Id || action is not ("cancel" or "receive"))) || (initialRole=="manager"&&action is not ("confirm" or "cancel")) || (initialRole=="administrator"&&action is not ("cancel" or "delete"))) throw new InvalidOperationException("Операция недоступна.");
             if(MessageBox.Show(this,"Выполнить операцию для выбранного заказа?","Подтверждение",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
             db.Change(login,x.Id,action);Reload();
         }
         private void Edit()
         {
             var x=Selected();
-            if(OwnOnly&&(x.Owner!=actor.Id||x.Status!="Новый"))throw new InvalidOperationException("Изменять можно только свой новый заказ.");
+            if(initialRole=="manager" || (OwnOnly&&(x.Owner!=actor.Id||x.Status!="Новый")))throw new InvalidOperationException("Изменять можно только свой новый заказ.");
             using var d=new Form{Text="Изменение заказа",StartPosition=FormStartPosition.CenterParent,Size=new Size(460,250),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,BackColor=BackColor,ForeColor=ForeColor};
             var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(12)};
             var tenant=new TextBox{Width=390,MaxLength=80,Text=x.Tenant};
@@ -138,7 +132,7 @@ namespace LP_PopovD_App
             if(actor.Role=="administrator"){panel.Controls.Add(new Label{Text="Цена за одну зону (₽)",AutoSize=true});panel.Controls.Add(price);}
             var save=new Button{Text="Сохранить",AutoSize=true,DialogResult=DialogResult.OK};panel.Controls.Add(save);d.AcceptButton=save;d.Controls.Add(panel);
             if(d.ShowDialog(this)!=DialogResult.OK)return;
-            db.Change(login,x.Id,"edit",tenant.Text,actor.Role=="administrator"?price.Value:null);Reload();
+            db.Change(login,x.Id,"edit",tenant.Text,initialRole=="administrator"?price.Value:null);Reload();
         }
         private void Export()
         {

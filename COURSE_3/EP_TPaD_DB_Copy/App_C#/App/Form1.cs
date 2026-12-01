@@ -48,6 +48,7 @@ namespace LP_PopovD_App
         private string? authenticatedRole;
         private readonly CapsuleButton myOrdersButton;
         private bool IsOrdinaryUser => authenticatedRole == "user";
+        private bool IsAdministrator => authenticatedRole == "administrator";
         // Имя вошедшего пользователя хранится в памяти текущей сессии.
         // Регистрация устанавливает его после записи аккаунта в PostgreSQL.
         internal string? AuthenticatedLogin => authenticatedLogin;
@@ -298,7 +299,7 @@ namespace LP_PopovD_App
             {
                 AppScreen? target = button == entryButton ? AppScreen.Login :
                     button == registrationButton ? AppScreen.Registration :
-                    button == entryScheduleButton || button == scheduleButton || button == rentButton ? AppScreen.Schedule :
+                    button == entryScheduleButton || button == scheduleButton || (button == rentButton && IsOrdinaryUser) ? AppScreen.Schedule :
                     button == informationButton ? AppScreen.Information :
                     button == backButton ? BackTarget : null;
                 if (target.HasValue) await cache.GetAsync(new(target.Value));
@@ -334,7 +335,8 @@ namespace LP_PopovD_App
                 if (target.HasValue) action = () => _ = NavigateAsync(target.Value, Center(button));
                 else if (button == submitButton) action = () => _ = SubmitAuthAsync();
                 else if (button == profileButton) action = OpenProfile;
-                else if (button == myOrdersButton) action = OpenOrders;
+                else if (button == rentButton) action = OpenOrders;
+                else if (button == myOrdersButton) action = IsAdministrator ? OpenAccounts : OpenOrders;
                 else if (button == mapButton) action = () => OpenInformationLink(InformationPanel.MapUrl);
                 else if (button == siteButton) action = () => OpenInformationLink(InformationPanel.SiteUrl);
                 feedbackSource = button;
@@ -350,14 +352,25 @@ namespace LP_PopovD_App
 
         private void OpenProfile()
         {
-            if (!IsOrdinaryUser) { OpenOrders(); return; }
             try
             {
                 if (string.IsNullOrWhiteSpace(authenticatedLogin)) throw new InvalidOperationException("Войдите в систему.");
-                using var dialog = new UserProfileForm(authenticatedLogin);
+                using var dialog = new UserProfileForm(authenticatedLogin, expectedRole: authenticatedRole ?? throw new InvalidOperationException("Войдите в систему."));
                 dialog.ShowDialog(this);
             }
             catch (Exception error) { MessageBox.Show(this,HockeyRepository.Error(error),"Профиль",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+            finally { ShowScreenControls(); Invalidate(true); }
+        }
+
+        private void OpenAccounts()
+        {
+            try
+            {
+                if (!IsAdministrator || string.IsNullOrWhiteSpace(authenticatedLogin)) throw new InvalidOperationException("Нет доступа.");
+                using var dialog = new RolesForm(authenticatedLogin);
+                dialog.ShowDialog(this);
+            }
+            catch (Exception error) { MessageBox.Show(this, HockeyRepository.Error(error), "Учётные записи", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             finally { ShowScreenControls(); Invalidate(true); }
         }
 
@@ -545,7 +558,11 @@ namespace LP_PopovD_App
             backButton.SetScale(scale);
             myOrdersButton.SetScale(scale);
             myOrdersButton.Bounds = ToPixels(new RectangleF(665, 590, 270, 54));
-            backButton.Text = screen == AppScreen.Menu ? (IsOrdinaryUser ? "ВЫЙТИ" : "КО ВХОДУ") : "НАЗАД";
+            rentButton.Text = IsOrdinaryUser ? "ЗАКАЗАТЬ\nАРЕНДУ" : "ВСЕ\nЗАКАЗЫ";
+            rentButton.AccessibleName = rentButton.Text.Replace('\n', ' ');
+            myOrdersButton.Text = IsAdministrator ? "УЧЁТНЫЕ ЗАПИСИ" : "МОИ ЗАКАЗЫ";
+            myOrdersButton.AccessibleName = myOrdersButton.Text;
+            backButton.Text = screen == AppScreen.Menu ? "ВЫЙТИ" : "НАЗАД";
             backButton.AccessibleName = backButton.Text;
             submitButton.Bounds = ToPixels(registration ? JerseyDrawing.SubmitBounds : JerseyDrawing.LoginSubmitBounds);
             backButton.Bounds = screen == AppScreen.Schedule
@@ -572,8 +589,14 @@ namespace LP_PopovD_App
             bool auth = screen is AppScreen.Login or AppScreen.Registration;
             entryButton.Visible = registrationButton.Visible = entryScheduleButton.Visible = entry;
             rentButton.Visible = profileButton.Visible = informationButton.Visible = scheduleButton.Visible = menu;
-            myOrdersButton.Visible = menu && IsOrdinaryUser;
-            Text = menu && IsOrdinaryUser ? "ТЕРРИТОРИЯ ХОККЕЯ — личный кабинет пользователя" : "ТЕРРИТОРИЯ ХОККЕЯ";
+            myOrdersButton.Visible = menu && (IsOrdinaryUser || IsAdministrator);
+            Text = menu ? "ТЕРРИТОРИЯ ХОККЕЯ — " + (authenticatedRole switch
+            {
+                "user" => "личный кабинет пользователя",
+                "manager" => "рабочее место менеджера",
+                "administrator" => "рабочее место администратора",
+                _ => "главное меню"
+            }) : "ТЕРРИТОРИЯ ХОККЕЯ";
             informationPanel.Visible = mapButton.Visible = siteButton.Visible = screen == AppScreen.Information;
             scheduleBoard.Visible = schedule;
             if (schedule)
@@ -795,7 +818,7 @@ namespace LP_PopovD_App
                 {
                     scheduleReturnScreen = screen;
                     scheduleBoard.Login = screen == AppScreen.Menu ? authenticatedLogin : null;
-                    scheduleBoard.BookingEnabled = scheduleBoard.Login != null;
+                    scheduleBoard.BookingEnabled = scheduleBoard.Login != null && IsOrdinaryUser;
                     scheduleBoard.Reload();
                     scheduleBoard.SuggestedTenant = scheduleBoard.Login ?? "";
                 }
@@ -977,6 +1000,22 @@ namespace LP_PopovD_App
                     await cache.GetAsync(new(AppScreen.Menu));
                     if (cleanSurface == null || cache != surfaces || IsDisposed || Disposing) return;
                     accounts.CompleteLogin(codeInput.Value.Trim());
+                    // Только после проверки пароля и кода разрешаем заполнять служебный профиль.
+                    try
+                    {
+                        var actor = new HockeyRepository().Actor(loginInput.Value.Trim());
+                        if ((actor.Role is "manager" or "administrator") &&
+                            (string.IsNullOrWhiteSpace(actor.Last) || string.IsNullOrWhiteSpace(actor.First)))
+                        {
+                            using var profile = new UserProfileForm(actor.Login, actor.Role, required: true);
+                            if (profile.ShowDialog(this) != DialogResult.OK)
+                                throw new InvalidOperationException("Для входа заполните служебный профиль. Запросите код заново.");
+                        }
+                    }
+                    catch (Exception error)
+                    {
+                        throw new InvalidOperationException(HockeyRepository.Error(error), error);
+                    }
                     if (!loginFlow.TryConfirm(codeInput.Value)) return;
                     StartSuccessAnimation(cleanSurface, registration: false);
                 }
