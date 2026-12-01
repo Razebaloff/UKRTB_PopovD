@@ -109,6 +109,7 @@ internal sealed partial class GameWindow : Form
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (e.KeyCode == Keys.F12) { Export32K(); e.Handled = true; return; }
         if (e.KeyCode == Keys.F11) { ToggleFullscreen(); e.Handled = true; return; }
         if (e.KeyCode == Keys.M) { profile.Sound = !profile.Sound; audio.Enabled = profile.Sound; Save(); return; }
         if (screen != Screen.Battle || battle is null) { if (e.KeyCode == Keys.Escape) screen = Screen.Title; return; }
@@ -149,10 +150,15 @@ internal sealed partial class GameWindow : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e); var g = e.Graphics; g.Clear(Art.Ink);
+        if (ClientSize.Width < 1 || ClientSize.Height < 1) return;
         scale = Math.Min(ClientSize.Width / 1280f, ClientSize.Height / 720f);
         offsetX = (ClientSize.Width - 1280 * scale) / 2; offsetY = (ClientSize.Height - 720 * scale) / 2;
         g.TranslateTransform(offsetX, offsetY); g.ScaleTransform(scale, scale);
-        g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        ConfigureGraphics(g, false);
+        RenderScene(g);
+    }
+    private void RenderScene(Graphics g)
+    {
         hotspots.Clear();
         if (screen == Screen.Battle) DrawBattle(g);
         else
@@ -169,8 +175,8 @@ internal sealed partial class GameWindow : Form
                 case Screen.Settings: DrawSettings(g); break;
             }
         }
-        DrawTooltip(g);
-        if (toastTime > 0)
+        if (!exportRendering) DrawTooltip(g);
+        if (!exportRendering && toastTime > 0)
         {
             Art.Box(g, new(225, 9, 830, 48), Color.FromArgb(245, 38, 53, 48), Art.Gold);
             Art.Text(g, toast, 240, 20, 14, Art.Gold, width: 800, height: 33, center: true);
@@ -201,7 +207,7 @@ internal sealed partial class GameWindow : Form
             float x = (i * 173 + MathF.Sin(uiTime * .3f + i) * 12) % 1280, y = 120 + i * 97 % 540;
             Art.Ellipse(g, Art.Alpha(Art.Gold, .2f + .16f * MathF.Sin(uiTime + i)), x, y, 3, 3);
         }
-        Art.Text(g, "Оригинальная tower defense на C#  •  F11 — полный экран", 48, 691, 11, Art.Muted);
+        Art.Text(g, "Оригинальная tower defense на C#  •  F11 — полный экран  •  F12 — кадр 32K", 48, 691, 11, Art.Muted);
     }
     private void DrawTitle(Graphics g)
     {
@@ -322,7 +328,8 @@ internal sealed partial class GameWindow : Form
         Button(g, new(370, 320, 540, 48), $"Звуковые эффекты: {(profile.Sound ? "включены" : "выключены")}", () => { profile.Sound = !profile.Sound; audio.Enabled = profile.Sound; Save(); });
         Button(g, new(370, 387, 540, 48), $"Музыка: {(profile.Music ? "включена" : "выключена")}", () => { profile.Music = !profile.Music; audio.MusicEnabled = profile.Music; Save(); });
         Button(g, new(370, 454, 540, 48), "Полный экран / окно • F11", ToggleFullscreen);
-        Art.Text(g, "M — включить / выключить эффекты. При потере фокуса бой ставится на паузу. Музыка и звуки синтезируются самой игрой.", 372, 528, 14, Art.Muted, width: 535, height: 68);
+        Button(g, new(370, 512, 540, 43), "Сохранить кадр 32K UHD • F12", Export32K, tip: "30 720 × 17 280, исходная векторная графика, PNG без потерь.");
+        Art.Text(g, "Графика: адаптивное нативное разрешение • High DPI. 32K — экспорт без растягивания.", 372, 565, 13, Art.Muted, width: 535, height: 40);
     }
     private void DrawTooltip(Graphics g)
     {
