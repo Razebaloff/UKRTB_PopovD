@@ -35,6 +35,8 @@ public sealed class Battle
     private readonly int[] perks;
     private float waveClock;
     private int nextId;
+    private int previewWave = -1;
+    private IReadOnlyList<SpawnOrder> previewPlan = Array.Empty<SpawnOrder>();
 
     public Battle(Level map, BattleMode mode = BattleMode.Campaign, int difficulty = 1, int hero = 0, int[]? upgrades = null)
     {
@@ -108,6 +110,8 @@ public sealed class Battle
     }
     public IReadOnlyList<SpawnOrder> PlanWave(int wave)
     {
+        if (wave < 1) throw new ArgumentOutOfRangeException(nameof(wave));
+        if (previewWave == wave) return previewPlan;
         var list = new List<SpawnOrder>();
         int effective = Mode == BattleMode.Heroic ? wave + 5 : Mode == BattleMode.Iron ? Map.Waves + 2 : wave;
         int count = Mode == BattleMode.Iron ? 65 + Map.Id * 3 : 8 + effective * 2 + Map.Id;
@@ -116,11 +120,18 @@ public sealed class Battle
         {
             var kind = (EnemyKind)((i * 7 + effective * 3 + Map.Id) % (tier + 1));
             if (Map.Id == 0 && wave <= 2) kind = i % 3 == 0 ? EnemyKind.Hound : EnemyKind.Raider;
-            list.Add(new(i * (Mode == BattleMode.Iron ? .65f : .83f), kind, i % Map.Routes.Length));
+            // Cohorts alternate pressure between entrances; keep the original enemy budget.
+            float cadence = Mode == BattleMode.Iron ? .65f : .83f;
+            float time = i * cadence;
+            if (effective >= 3 && Mode != BattleMode.Iron)
+                time = (i / 4 * 4 + i % 4 * .70f) * cadence;
+            int route = effective >= 3 ? (i / 4 + wave) % Map.Routes.Length : i % Map.Routes.Length;
+            list.Add(new(time, kind, route));
         }
         if (Map.Boss is { } boss && Mode == BattleMode.Campaign && wave == WaveLimit) list.Add(new(count * .83f + 1, boss, 0));
         if (Mode == BattleMode.Endless && wave % 10 == 0) list.Add(new(count * .83f + 1, (EnemyKind)(9 + wave / 10 % 3), 0));
-        return list.OrderBy(x => x.Time).ToArray();
+        previewWave = wave;
+        return previewPlan = Array.AsReadOnly(list.OrderBy(x => x.Time).ToArray());
     }
 
     public bool Cast(int spell, Vector2 point)
@@ -200,11 +211,13 @@ public sealed class Battle
                 if (alive < 3 && t.Respawn <= 0) { AddGuard(t, alive); t.Respawn = 7 - t.Skill; }
                 continue;
             }
+            t.AttackAnimation = Math.Max(0, t.AttackAnimation - dt);
             t.Cooldown -= dt;
             if (t.Cooldown > 0) continue;
-            var target = Enemies.Where(e => e.Alive && (!e.Spec.Flying || t.Kind != TowerKind.Grove) && Vector2.Distance(e.Position, t.Position) <= t.Range).MaxBy(e => e.Distance / Map.Routes[e.RouteIndex].Length);
+            var target = SelectTarget(t);
             if (target is null) continue;
             t.Cooldown = t.Interval / (1 + t.Skill * .12f);
+            t.AttackAnimation = .30f;
             float damage = t.Damage * (1 + perks[0] * .05f);
             var kind = t.Kind == TowerKind.Rune ? DamageKind.Magic : DamageKind.Physical;
             if (t.Kind == TowerKind.Grove)
@@ -230,6 +243,28 @@ public sealed class Battle
             }
         }
     }
+    private Enemy? SelectTarget(Tower t)
+    {
+        Enemy? best = null;
+        float bestScore = float.NegativeInfinity;
+        float rangeSquared = t.Range * t.Range;
+        foreach (var e in Enemies)
+        {
+            if (!e.Alive || (e.Spec.Flying && t.Kind == TowerKind.Grove)) continue;
+            float distanceSquared = Vector2.DistanceSquared(e.Position, t.Position);
+            if (distanceSquared > rangeSquared) continue;
+            float progress = e.Distance / Map.Routes[e.RouteIndex].Length;
+            float score = t.Priority switch { TargetPriority.Last => -progress, TargetPriority.Strongest => e.Health, TargetPriority.Closest => -distanceSquared, _ => progress };
+            if (best is null || score > bestScore) { best = e; bestScore = score; }
+        }
+        return best;
+    }
+    public bool CycleTargetPriority(Tower t)
+    {
+        if (State != BattleState.Playing || !Towers.Contains(t) || t.Kind == TowerKind.Guard) return false;
+        t.Priority = (TargetPriority)(((int)t.Priority + 1) % 4);
+        return true;
+    }
     private void TickAllies(float dt)
     {
         if (!Hero.Alive)
@@ -240,6 +275,9 @@ public sealed class Battle
         var occupied = new HashSet<int>();
         foreach (var a in Allies.Where(a => a.Alive).ToArray())
         {
+            var previous = a.Position;
+            a.AttackAnimation = Math.Max(0, a.AttackAnimation - dt);
+            a.HitFlash = Math.Max(0, a.HitFlash - dt);
             a.Life -= dt; a.Cooldown -= dt; a.Stun = Math.Max(0, a.Stun - dt);
             if (a.Stun > 0) { a.TargetId = null; continue; }
             bool ranged = a.Hero && a.Archetype != 1;
@@ -253,6 +291,8 @@ public sealed class Battle
                     if (a.Cooldown <= 0)
                     {
                         a.Cooldown = a.Home?.Branch == 1 ? .55f : .9f;
+                        a.AttackAnimation = .34f;
+                        if (Math.Abs(target.Position.X - a.Position.X) > .1f) a.Facing = Math.Sign(target.Position.X - a.Position.X);
                         Hit(target, a.Damage, a.Hero && a.Archetype == 2 ? DamageKind.Magic : DamageKind.Physical);
                         AddEffect(ranged ? a.Archetype == 2 ? EffectKind.Magic : EffectKind.Arrow : EffectKind.Slash, a.Position, target.Position, 15);
                     }
@@ -264,6 +304,9 @@ public sealed class Battle
                 a.Position = Move(a.Position, a.Rally, (a.Hero ? 145 : 90) * dt);
                 a.Health = Math.Min(a.MaxHealth, a.Health + dt * (a.Hero ? 9 : 6));
             }
+            var movement = a.Position - previous;
+            a.WalkPhase = (a.WalkPhase + movement.Length() * .23f) % MathF.Tau;
+            if (Math.Abs(movement.X) > .05f) a.Facing = Math.Sign(movement.X);
         }
     }
     private void TickEnemies(float dt)
@@ -271,6 +314,9 @@ public sealed class Battle
         foreach (var e in Enemies.ToArray())
         {
             if (!e.Alive) continue;
+            var previous = e.Position;
+            e.AttackAnimation = Math.Max(0, e.AttackAnimation - dt);
+            e.HitFlash = Math.Max(0, e.HitFlash - dt);
             if (e.PoisonTime > 0) { e.PoisonTime -= dt; Hit(e, e.PoisonDps * dt, DamageKind.Pure); }
             if (!e.Alive) continue;
             e.SlowTime = Math.Max(0, e.SlowTime - dt);
@@ -297,10 +343,13 @@ public sealed class Battle
             var blocker = e.Spec.Flying ? null : Allies.FirstOrDefault(a => a.Alive && a.Stun <= 0 && (!a.Hero || a.Archetype == 1) && a.TargetId == e.Id && Vector2.Distance(a.Position, e.Position) < 35);
             if (blocker is not null)
             {
-                if (e.AttackTimer <= 0) { e.AttackTimer = 1.1f; HurtAlly(blocker, e.Spec.Attack); }
+                if (e.AttackTimer <= 0) { e.AttackTimer = 1.1f; e.AttackAnimation = .38f; if (Math.Abs(blocker.Position.X - e.Position.X) > .1f) e.Facing = Math.Sign(blocker.Position.X - e.Position.X); HurtAlly(blocker, e.Spec.Attack); }
             }
             else e.Distance += e.Spec.Speed * e.SlowFactor * dt;
             e.Position = Map.Routes[e.RouteIndex].At(e.Distance);
+            var movement = e.Position - previous;
+            e.WalkPhase = (e.WalkPhase + movement.Length() * .23f) % MathF.Tau;
+            if (Math.Abs(movement.X) > .05f) e.Facing = Math.Sign(movement.X);
             if (e.Distance >= Map.Routes[e.RouteIndex].Length)
             {
                 Lives -= e.Spec.Boss ? 20 : 1; e.Removed = true;
@@ -312,13 +361,16 @@ public sealed class Battle
     {
         if (a.Home?.Branch == 1) damage *= .8f;
         a.Health -= damage * (1 - a.Armor);
+        a.HitFlash = .14f;
         if (!a.Alive && a.Hero) { HeroRespawn = 15; a.Health = 0; }
     }
     private void Hit(Enemy e, float damage, DamageKind kind)
     {
         if (!e.Alive) return;
+        if (damage >= 2) e.HitFlash = .14f;
         e.Health -= damage * (kind == DamageKind.Physical ? 1 - e.Spec.Armor : kind == DamageKind.Magic ? 1 - e.Spec.Resist : 1);
         if (e.Health > 0) return;
+        AddEffect(EffectKind.DefeatEnemy, e.Position, e.Position, e.Spec.Boss ? 38 : 20);
         e.Removed = true; Gold += e.Spec.Bounty; Kills++; Experience += e.Spec.Boss ? 90 : 5;
         AddEffect(EffectKind.Gold, e.Position, e.Position, 0, $"+{e.Spec.Bounty}");
         if (e.Kind == EnemyKind.Brood) for (int i = 0; i < 3; i++) Spawn(EnemyKind.Hound, e.RouteIndex, Math.Max(0, e.Distance - i * 16));
@@ -349,7 +401,7 @@ public sealed class Battle
     private static Vector2 Move(Vector2 from, Vector2 to, float distance) => Vector2.Distance(from, to) <= distance ? to : from + Vector2.Normalize(to - from) * distance;
     private void AddEffect(EffectKind kind, Vector2 from, Vector2 to, float radius, string text = "")
     {
-        float duration = kind == EffectKind.Gold ? 1.05f : kind is EffectKind.Burst or EffectKind.Heal or EffectKind.Frost ? .75f : .25f;
+        float duration = kind == EffectKind.Gold ? 1.05f : kind is EffectKind.Burst or EffectKind.Heal or EffectKind.Frost or EffectKind.DefeatEnemy ? .75f : .25f;
         Effects.Add(new Effect { Kind = kind, From = from, To = to, Radius = radius, Text = text, Time = duration, Duration = duration });
         if (Effects.Count > 350) Effects.RemoveAt(0);
         if (kind is EffectKind.Arrow or EffectKind.Magic or EffectKind.Rock) Sound?.Invoke(kind);
