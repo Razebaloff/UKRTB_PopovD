@@ -25,7 +25,8 @@ namespace LP_PopovD_App
         private readonly ComboBox[] sortFields=Enumerable.Range(0,3).Select(_=>new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=118}).ToArray();
         private readonly CheckBox[] descending=Enumerable.Range(0,3).Select(_=>new CheckBox{Text="Убыв.",AutoSize=true}).ToArray();
         private readonly Label filterHint=new(){AutoSize=true,ForeColor=Color.FromArgb(176,214,235)};
-        private bool updatingFilters,updatingGrid;
+        private bool updatingFilters,updatingGrid,operationBusy,forceClose;
+        private readonly FlowLayoutPanel top=new(){Dock=DockStyle.Top,Height=220,AutoScroll=true,WrapContents=true,Padding=new Padding(10)};
         private readonly DateTimePicker from=new(){Format=DateTimePickerFormat.Short,ShowCheckBox=true,Checked=false,Width=120};
         private readonly DateTimePicker to=new(){Format=DateTimePickerFormat.Short,ShowCheckBox=true,Checked=false,Width=120};
         private readonly Label summary=new(){AutoSize=true,ForeColor=Color.White};
@@ -33,14 +34,13 @@ namespace LP_PopovD_App
         private readonly TextBox first=new(){Width=150,MaxLength=100,PlaceholderText="Имя"};
         private readonly TextBox middle=new(){Width=150,MaxLength=100,PlaceholderText="Отчество"};
         private readonly FlowLayoutPanel actions=new(){Dock=DockStyle.Bottom,Height=84,AutoScroll=true,WrapContents=true,Padding=new Padding(10)};
-        internal OrdersForm(string login, bool userOnly=false, Guid? selectedOrder=null)
+        internal OrdersForm(string login, bool userOnly=false, Guid? selectedOrder=null,(HockeyActor Actor,IReadOnlyList<HockeyOrder> Orders)? initialSnapshot=null)
         {
-            this.login=login; actor=db.Actor(login); initialRole=actor.Role;
+            this.login=login; var initial=initialSnapshot??db.OrderSnapshot(login,userOnly); actor=initial.Actor; initialRole=actor.Role;
             if(userOnly && !OwnOnly) throw new InvalidOperationException("Роль изменилась. Войдите заново.");
             Text=OwnOnly?"Территория хоккея — мои заказы":actor.Role=="manager"?"Территория хоккея — обработка заказов":"Территория хоккея — администрирование заказов";
             StartPosition=FormStartPosition.CenterParent; Size=new Size(1220,720); MinimumSize=new Size(860,520);
             BackColor=Color.FromArgb(12,34,57); ForeColor=Color.White; Font=new Font("Segoe UI",10);
-            var top=new FlowLayoutPanel{Dock=DockStyle.Top,Height=220,AutoScroll=true,WrapContents=true,Padding=new Padding(10)};
             top.Controls.Add(new Label{AutoSize=true,Text=OwnOnly?"МОИ ЗАКАЗЫ  ·  "+actor.Login+"  ·  Только ваши бронирования":actor.Login+" · "+RoleLabel(actor.Role)+" · "+actor.Email,Padding=new Padding(0,6,8,0)});
             if(OwnOnly) search.PlaceholderText="Арендатор / дата / время / ID";
             top.SetFlowBreak(top.Controls[top.Controls.Count-1],true);
@@ -54,7 +54,7 @@ namespace LP_PopovD_App
             Label Caption(string value)=>new(){Text=value,AutoSize=true,Padding=new Padding(0,6,0,0)};
             top.Controls.AddRange(new Control[]{search,status,zone,slotFilter,Caption("С"),from,Caption("По"),to});
             top.SetFlowBreak(to,true);
-            top.Controls.AddRange(new Control[]{useMin,minPrice,useMax,maxPrice,Button("Сбросить",ResetFilters),Button("Обновить",Reload)});
+            top.Controls.AddRange(new Control[]{useMin,minPrice,useMax,maxPrice,Button("Сбросить",ResetFilters),AsyncButton("Обновить",ReloadAsync)});
             top.SetFlowBreak(top.Controls[top.Controls.Count-1],true);
             for(int i=0;i<3;i++){top.Controls.Add(Caption($"Сортировка {i+1}"));top.Controls.Add(sortFields[i]);top.Controls.Add(descending[i]);}
             top.SetFlowBreak(descending[2],true);top.Controls.Add(filterHint);
@@ -72,20 +72,27 @@ namespace LP_PopovD_App
             foreach(var name in new[]{"ID","Дата","Время","Зоны","Арендатор","Статус","Цена, ₽","Логин"})
             {var i=grid.Columns.Add(name,name);grid.Columns[i].SortMode=DataGridViewColumnSortMode.NotSortable;}
             grid.Columns[0].FillWeight=150;
-            viewButton=Button("Просмотреть заказ",ViewOrder);actions.Controls.Add(viewButton);
-            grid.CellDoubleClick+=(_,e)=>{if(e.RowIndex>=0){try{ViewOrder();}catch(Exception error){MessageBox.Show(this,HockeyRepository.Error(error),"Заказ",MessageBoxButtons.OK,MessageBoxIcon.Warning);}}};
-            if(initialRole=="manager"){confirmButton=Button("Подтвердить заказ",()=>Change("confirm"));actions.Controls.Add(confirmButton);}
-            cancelButton=Button("Отменить заказ",()=>Change("cancel")); actions.Controls.Add(cancelButton);
-            if(OwnOnly){receiveButton=Button("Подтвердить получение",()=>Change("receive"));actions.Controls.Add(receiveButton);}
-            if(OwnOnly||initialRole=="administrator"){editButton=Button(OwnOnly?"Изменить арендатора":"Изменить данные и цену",Edit);actions.Controls.Add(editButton);}
-            if(initialRole=="administrator"){deleteButton=Button("Удалить отменённый",()=>Change("delete"));actions.Controls.Add(deleteButton);}
-            actions.Controls.Add(Button("Excel (.xlsx)",()=>Export(false)));
-            actions.Controls.Add(Button("PDF (.pdf)",()=>Export(true)));
+            viewButton=AsyncButton("Просмотреть заказ",ViewOrder);actions.Controls.Add(viewButton);
+            grid.CellDoubleClick+=async (_,e)=>{if(e.RowIndex>=0)await RunOperation(ViewOrder);};
+            if(initialRole=="manager"){confirmButton=AsyncButton("Подтвердить заказ",()=>Change("confirm"));actions.Controls.Add(confirmButton);}
+            cancelButton=AsyncButton("Отменить заказ",()=>Change("cancel")); actions.Controls.Add(cancelButton);
+            if(OwnOnly){receiveButton=AsyncButton("Подтвердить получение",()=>Change("receive"));actions.Controls.Add(receiveButton);}
+            if(OwnOnly||initialRole=="administrator"){editButton=AsyncButton(OwnOnly?"Изменить арендатора":"Изменить данные и цену",Edit);actions.Controls.Add(editButton);}
+            if(initialRole=="administrator"){deleteButton=AsyncButton("Удалить отменённый",()=>Change("delete"));actions.Controls.Add(deleteButton);}
+            actions.Controls.Add(AsyncButton("Excel (.xlsx)",()=>Export(false)));
+            actions.Controls.Add(AsyncButton("PDF (.pdf)",()=>Export(true)));
             actions.Controls.Add(Button("Закрыть",Close));actions.Controls.Add(summary);
             if(OwnOnly)grid.Columns[7].Visible=false;
             actions.Controls.Add(hint);grid.SelectionChanged+=(_,_)=>UpdateActions();
+            grid.VirtualMode=true;
+            grid.CellValueNeeded+=(_,e)=>{
+                if(e.RowIndex<0||e.RowIndex>=visible.Count)return;
+                var x=visible[e.RowIndex];
+                e.Value=e.ColumnIndex switch {0=>x.Id,1=>x.Date.ToString("dd.MM.yyyy"),2=>TrainingSchedule.Slots[x.Slot].Label,3=>Zones(x.Zones),4=>x.Tenant,5=>x.Status,6=>x.Price.ToString("N2"),7=>x.Login,_=>null};
+            };
             Controls.Add(grid);Controls.Add(actions);Controls.Add(top);
-            Reload();
+            FormClosing+=(_,e)=>{if(operationBusy&&!forceClose)e.Cancel=true;};
+            orders=initial.Orders;Filter();
             if(selectedOrder.HasValue)
             {
                 int index=visible.FindIndex(x=>x.Id==selectedOrder.Value);
@@ -99,12 +106,31 @@ namespace LP_PopovD_App
             b.Click+=(_,_)=>{try{act();}catch(Exception e){MessageBox.Show(this,HockeyRepository.Error(e),"Операция",MessageBoxButtons.OK,MessageBoxIcon.Warning);}};
             return b;
         }
-        private void Reload()
+        private Button AsyncButton(string title,Func<Task> act)
         {
-            var snapshot=db.OrderSnapshot(login,ownOnly:OwnOnly);
-            actor=snapshot.Actor;
-            if(actor.Role!=initialRole){orders=Array.Empty<HockeyOrder>();visible.Clear();grid.Rows.Clear();Close();throw new InvalidOperationException("Роль изменилась. Войдите заново.");}
-            orders=snapshot.Orders;Filter();
+            var b=new Button{Text=title,AutoSize=true,Height=34,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(26,87,123),ForeColor=Color.White,Margin=new Padding(4)};
+            b.Click+=async (_,_)=>await RunOperation(act);
+            return b;
+        }
+        private async Task RunOperation(Func<Task> action)
+        {
+            if(operationBusy)return;
+            operationBusy=true;top.Enabled=grid.Enabled=actions.Enabled=false;UseWaitCursor=true;
+            try{await action();}
+            catch(Exception e){if(!IsDisposed&&!Disposing)MessageBox.Show(this,HockeyRepository.Error(e),"Операция",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+            finally{operationBusy=false;if(!IsDisposed&&!Disposing){top.Enabled=grid.Enabled=actions.Enabled=true;UseWaitCursor=false;UpdateActions();}}
+        }
+        private void VerifyRole(HockeyActor current)
+        {
+            if(current.Role==initialRole){actor=current;return;}
+            orders=Array.Empty<HockeyOrder>();visible.Clear();grid.RowCount=0;forceClose=true;Close();
+            throw new InvalidOperationException("Роль изменилась. Войдите заново.");
+        }
+        private async Task ReloadAsync()
+        {
+            var snapshot=await Task.Run(()=>db.OrderSnapshot(login,OwnOnly));
+            if(IsDisposed||Disposing)return;
+            VerifyRole(snapshot.Actor);orders=snapshot.Orders;Filter();
         }
         private void UpdateActions()
         {
@@ -145,20 +171,11 @@ namespace LP_PopovD_App
                 useMin.Checked?minPrice.Value:null,useMax.Checked?maxPrice.Value:null);
             var keys=sortFields.Select((field,i)=>new OrderSort((OrderSortField)Math.Max(0,field.SelectedIndex),descending[i].Checked)).ToArray();
             filterHint.Text=filter.Error??"Поиск по нескольким полям: слова могут находиться в разных столбцах.";
+            Guid? selected=grid.CurrentRow is {Index:>=0} previous&&previous.Index<visible.Count?visible[previous.Index].Id:null;
             visible=OrderQuery.Apply(orders,filter,keys,OwnOnly?actor.Id:null);
-            Guid? selected=grid.CurrentRow?.Cells[0].Value is Guid id?id:null;
             updatingGrid=true;
-            grid.SuspendLayout();
-            try
-            {
-                grid.Rows.Clear();
-                if(visible.Count>0)grid.Rows.AddRange(visible.Select(x=>{
-                    var row=new DataGridViewRow();
-                    row.CreateCells(grid,x.Id,x.Date.ToString("dd.MM.yyyy"),TrainingSchedule.Slots[x.Slot].Label,Zones(x.Zones),x.Tenant,x.Status,x.Price.ToString("N2"),x.Login);
-                    return row;
-                }).ToArray());
-            }
-            finally{grid.ResumeLayout();updatingGrid=false;}
+            try{grid.RowCount=visible.Count;grid.Invalidate();}
+            finally{updatingGrid=false;}
             if(selected.HasValue)
             {
                 int index=visible.FindIndex(x=>x.Id==selected.Value);
@@ -170,16 +187,17 @@ namespace LP_PopovD_App
         internal static string Zones(int z)=>z==3?"Обе зоны":$"Зона {z}";
         private HockeyOrder Selected()=>grid.CurrentRow is {Index:>=0} row&&row.Index<visible.Count?visible[row.Index]:throw new InvalidOperationException("Выберите заказ.");
         // Повторно читаем заказ по неизменяемому идентификатору и текущей роли.
-        private HockeyOrder RefreshSelected()
+        private async Task<HockeyOrder> RefreshSelected()
         {
             Guid id=Selected().Id;
-            Reload();
-            return orders.FirstOrDefault(x=>x.Id==id)
+            var snapshot=await Task.Run(()=>db.OrderSnapshot(login,OwnOnly,id));
+            VerifyRole(snapshot.Actor);
+            return snapshot.Orders.FirstOrDefault()
                 ?? throw new InvalidOperationException("Заказ удалён или больше недоступен.");
         }
-        private void ViewOrder()
+        private async Task ViewOrder()
         {
-            var x=RefreshSelected();
+            var x=await RefreshSelected();
             using var dialog=new Form{Text="Карточка заказа",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(650,460),
                 MinimumSize=new Size(570,440),BackColor=BackColor,ForeColor=ForeColor,Font=Font,ShowInTaskbar=false};
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=2,RowCount=10};
@@ -201,19 +219,19 @@ namespace LP_PopovD_App
             layout.Controls.Add(close,1,9);dialog.CancelButton=close;dialog.Controls.Add(layout);
             dialog.ShowDialog(this);
         }
-        private void Change(string action)
+        private async Task Change(string action)
         {
-            var x=RefreshSelected();
+            var x=await RefreshSelected();
             if((OwnOnly&&(x.Owner!=actor.Id || action is not ("cancel" or "receive"))) || (initialRole=="manager"&&action is not ("confirm" or "cancel")) || (initialRole=="administrator"&&action is not ("cancel" or "delete"))) throw new InvalidOperationException("Операция недоступна.");
             string verb=action switch {"delete"=>"Безвозвратно удалить отменённый заказ","cancel"=>"Отменить заказ","confirm"=>"Подтвердить заказ","receive"=>"Подтвердить получение услуги",_=>throw new InvalidOperationException("Операция недоступна.")};
             if(MessageBox.Show(this,$"{verb}?\n{x.Date:dd.MM.yyyy} · {TrainingSchedule.Slots[x.Slot].Label} · {Zones(x.Zones)}\nID: {x.Id}","Подтверждение",MessageBoxButtons.YesNo,action=="delete"?MessageBoxIcon.Warning:MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
-            db.Change(login,x.Id,action);Reload();
+            await Task.Run(()=>db.Change(login,x.Id,action));await ReloadAsync();
             string success=action switch {"delete"=>"Заказ удалён.","cancel"=>"Заказ отменён.","confirm"=>"Заказ подтверждён.","receive"=>"Получение услуги подтверждено.",_=>"Операция выполнена."};
             MessageBox.Show(this,success,"Заказ",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
-        private void Edit()
+        private async Task Edit()
         {
-            var x=RefreshSelected();
+            var x=await RefreshSelected();
             if(initialRole=="manager" || (OwnOnly&&(x.Owner!=actor.Id||x.Status!="Новый")))throw new InvalidOperationException("Изменять можно только свой новый заказ.");
             using var d=new Form{Text="Изменение заказа",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(550,420),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,BackColor=BackColor,ForeColor=ForeColor};
             var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(12)};
@@ -240,7 +258,10 @@ namespace LP_PopovD_App
                 errorLabel.Text=valid?"":message;
                 price.BackColor=valid?SystemColors.Window:Color.FromArgb(255,225,222);
             };
-            save.Click+=(_,_)=>{
+            bool saving=false;
+            d.FormClosing+=(_,e)=>{if(saving)e.Cancel=true;};
+            save.Click+=async (_,_)=>{
+                if(saving)return;
                 errors.Clear();errorLabel.Text="";
                 if(string.IsNullOrWhiteSpace(tenant.Text)||tenant.Text.Any(char.IsControl))
                 {errorLabel.Text="Укажите арендатора (1–80 символов).";errors.SetError(tenant,errorLabel.Text);tenant.Focus();return;}
@@ -257,30 +278,33 @@ namespace LP_PopovD_App
                 }
                 try
                 {
-                    db.Change(login,x.Id,"edit",tenant.Text.Trim(),newPrice);
-                    d.DialogResult=DialogResult.OK;
+                    string name=tenant.Text.Trim();decimal? amount=newPrice;
+                    saving=true;save.Enabled=cancel.Enabled=tenant.Enabled=price.Enabled=false;
+                    await Task.Run(()=>db.Change(login,x.Id,"edit",name,amount));
+                    saving=false;d.DialogResult=DialogResult.OK;
                 }
                 catch(Exception saveError){errorLabel.Text=HockeyRepository.Error(saveError);}
+                finally{saving=false;if(!d.IsDisposed){save.Enabled=cancel.Enabled=tenant.Enabled=price.Enabled=true;}}
             };
             var buttons=new FlowLayoutPanel{AutoSize=true};buttons.Controls.Add(save);buttons.Controls.Add(cancel);panel.Controls.Add(buttons);d.AcceptButton=save;d.CancelButton=cancel;d.Controls.Add(panel);
             if(d.ShowDialog(this)!=DialogResult.OK)return;
-            Reload();
+            await ReloadAsync();
             MessageBox.Show(this,"Изменения заказа сохранены.","Заказ",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
-        private void Export(bool pdf)
+        private async Task Export(bool pdf)
         {
-            Reload(); // Повторная проверка роли и актуальных данных перед экспортом.
+            await ReloadAsync(); // Повторная проверка роли и актуальных данных перед экспортом.
             if(visible.Count==0){MessageBox.Show(this,"Нет заказов по выбранным фильтрам.","Отчёт",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
             string ext=pdf?"pdf":"xlsx";
             using var dialog=new SaveFileDialog{Filter=pdf?"PDF (*.pdf)|*.pdf":"Excel (*.xlsx)|*.xlsx",
                 FileName=(OwnOnly?"MyHockeyOrders":"HockeyOrders")+"."+ext,AddExtension=true,DefaultExt=ext,OverwritePrompt=true};
             if(dialog.ShowDialog(this)!=DialogResult.OK)return;
             // После диалога сохранения ещё раз получаем разрешённую выборку.
-            Reload();
+            await ReloadAsync();
             if(visible.Count==0)throw new InvalidOperationException("Нет заказов по выбранным фильтрам.");
             var snapshot=visible.ToArray();
-            if(pdf) OrderPdf.Write(dialog.FileName,snapshot,OwnOnly?"Мои заказы":"Все заказы",actor.Login,RoleLabel(actor.Role));
-            else OrderExcel.Write(dialog.FileName,snapshot);
+            string file=dialog.FileName,title=OwnOnly?"Мои заказы":"Все заказы",user=actor.Login,role=RoleLabel(actor.Role);
+            await Task.Run(()=>{if(pdf)OrderPdf.Write(file,snapshot,title,user,role);else OrderExcel.Write(file,snapshot);});
             MessageBox.Show(this,$"Отчёт сохранён. Записей: {snapshot.Length}.",pdf?"PDF":"Excel",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
     }

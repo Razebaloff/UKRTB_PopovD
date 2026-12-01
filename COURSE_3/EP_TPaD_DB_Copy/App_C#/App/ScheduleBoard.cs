@@ -32,6 +32,7 @@ namespace LP_PopovD_App
         private bool contentDirty = true, bookingEnabled;
         private long lastMinute = CentreNow.Ticks / TimeSpan.TicksPerMinute;
         private long requestVersion;
+        private readonly SemaphoreSlim reloadGate=new(1,1);
         private bool bookingBusy;
         private Task? pendingReload;
         private DateTime requestedWeek,loadedWeek;
@@ -90,8 +91,10 @@ namespace LP_PopovD_App
         }
         private async Task LoadAsync(DateTime week,string? session,long version)
         {
+            await reloadGate.WaitAsync();
             try
             {
+                if(IsDisposed||Disposing||version!=requestVersion||week!=monday||session!=Login)return;
                 var next=await Task.Run(()=>bookings.Schedule(week,session));
                 if(IsDisposed||Disposing||version!=requestVersion||week!=monday||session!=Login)return;
                 bool changed=dataError.Length>0||!rows.SequenceEqual(next);
@@ -110,6 +113,7 @@ namespace LP_PopovD_App
                 rows=Array.Empty<TrainingBooking>();occupancy.Clear();hasLoaded=false;
                 dataError=HockeyRepository.Error(error);ContentChanged();
             }
+            finally{reloadGate.Release();}
         }
 
         protected override void OnVisibleChanged(EventArgs e)
@@ -440,7 +444,13 @@ namespace LP_PopovD_App
             if(IsDisposed||Disposing||!bookingEnabled||Login!=session||date!=SelectedDate||slot!=selectedSlot||zones!=selectedZones||dataError.Length>0)return;
             if (SelectedOwnBooking is { } own)
             {
-                try { using var orders=new OrdersForm(Login, selectedOrder:own.Id); orders.ShowDialog(FindForm()); }
+                try
+                {
+                    var snapshot=await Task.Run(()=>bookings.OrderSnapshot(session,true));
+                    if(IsDisposed||Disposing||Login!=session)return;
+                    using var orders=new OrdersForm(session,userOnly:true,selectedOrder:own.Id,initialSnapshot:snapshot);
+                    orders.ShowDialog(FindForm());
+                }
                 catch(Exception error){message=HockeyRepository.Error(error);}
                 Reload(); SelectionChanged(); return;
             }
@@ -477,6 +487,7 @@ namespace LP_PopovD_App
             }
             catch (Exception error) { message = HockeyRepository.Error(error); }
             await ReloadAsync();
+            if(!IsDisposed&&!Disposing)SelectionChanged();
             }
             catch(Exception error){if(!IsDisposed&&!Disposing){message=HockeyRepository.Error(error);SelectionChanged();}}
             finally{bookingBusy=false;}

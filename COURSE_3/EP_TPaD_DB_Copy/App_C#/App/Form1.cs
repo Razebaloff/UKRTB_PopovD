@@ -381,16 +381,22 @@ namespace LP_PopovD_App
             finally { ShowScreenControls(); Invalidate(true); }
         }
 
-        private void OpenOrders()
+        private async void OpenOrders()
         {
+            if(Busy)return;
+            var cache=surfaces;preparingAction=true;
             try
             {
-                if (string.IsNullOrWhiteSpace(authenticatedLogin)) throw new InvalidOperationException("Войдите в систему.");
-                using var dialog = new OrdersForm(authenticatedLogin, userOnly: IsOrdinaryUser);
+                string session=authenticatedLogin??throw new InvalidOperationException("Войдите в систему.");
+                bool own=IsOrdinaryUser;
+                var snapshot=await Task.Run(()=>new HockeyRepository().OrderSnapshot(session,own));
+                if(IsDisposed||Disposing||cache!=surfaces||authenticatedLogin!=session)return;
+                if(snapshot.Actor.Role!=authenticatedRole)throw new InvalidOperationException("Роль изменилась. Войдите заново.");
+                using var dialog = new OrdersForm(session,userOnly:own,initialSnapshot:snapshot);
                 dialog.ShowDialog(this);
             }
-            catch (Exception error) { MessageBox.Show(this,HockeyRepository.Error(error),"Профиль",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
-            finally { ShowScreenControls(); Invalidate(true); }
+            catch (Exception error) { if(!IsDisposed&&!Disposing)MessageBox.Show(this,HockeyRepository.Error(error),"Заказы",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+            finally { if(cache==surfaces&&!IsDisposed&&!Disposing){preparingAction=false;ShowScreenControls();Invalidate(true);} }
         }
 
         private void OpenInformationLink(string url)

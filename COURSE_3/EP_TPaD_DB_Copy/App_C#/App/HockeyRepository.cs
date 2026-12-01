@@ -54,7 +54,7 @@ namespace LP_PopovD_App
                 SELECT b.id_booking,b.booking_date,b.slot,sum(z.zone)::int,
                        CASE WHEN b.id_account=@actor THEN b.tenant ELSE 'Занято' END,b.created_utc,b.id_account=@actor
                 FROM public.hockey_booking b JOIN public.hockey_booking_zone z USING(id_booking)
-                WHERE z.active AND b.booking_date>=@from AND b.booking_date<@to
+                WHERE z.active AND b.booking_date>=@from AND b.booking_date<@to AND z.booking_date>=@from AND z.booking_date<@to
                 GROUP BY b.id_booking
                 UNION ALL
                 SELECT md5(d.day::text||':'||g.slot::text||':'||t.zone::text)::uuid,d.day::date,g.slot,t.zone::int,'Занято',now(),false
@@ -109,7 +109,7 @@ namespace LP_PopovD_App
         {
             return OrderSnapshot(login,ownOnly).Orders;
         }
-        internal (HockeyActor Actor,IReadOnlyList<HockeyOrder> Orders) OrderSnapshot(string login,bool ownOnly=false)
+        internal (HockeyActor Actor,IReadOnlyList<HockeyOrder> Orders) OrderSnapshot(string login,bool ownOnly=false,Guid? selected=null)
         {
             using var c=Open();
             var actor=Actor(c,login);
@@ -117,7 +117,12 @@ namespace LP_PopovD_App
             const string select="SELECT id_booking,booking_date,slot,zones,tenant,status,price,login,id_account FROM public.hockey_order_report";
             const string order=" ORDER BY booking_date,slot,id_booking";
             bool staff=!ownOnly && (actor.Role is "manager" or "administrator");
-            using var q=staff?Cmd(c,select+order):Cmd(c,select+" WHERE id_account=@a"+order,("a",actor.Id));
+            // Только константные фрагменты SQL; ID передаётся параметром.
+            string where=staff?(selected.HasValue?" WHERE id_booking=@id":""):
+                (selected.HasValue?" WHERE id_account=@a AND id_booking=@id":" WHERE id_account=@a");
+            using var q=Cmd(c,select+where+order);
+            if(!staff)q.Parameters.AddWithValue("a",actor.Id);
+            if(selected.HasValue)q.Parameters.AddWithValue("id",selected.Value);
             using var r=q.ExecuteReader();
             var rows=new List<HockeyOrder>();
             while(r.Read()) rows.Add(new(r.GetGuid(0),r.GetFieldValue<DateOnly>(1).ToDateTime(TimeOnly.MinValue),r.GetInt32(2),r.GetInt32(3),r.GetString(4),r.GetString(5),r.GetDecimal(6),r.GetString(7),r.GetInt64(8)));

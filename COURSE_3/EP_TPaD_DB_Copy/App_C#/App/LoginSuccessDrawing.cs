@@ -14,6 +14,7 @@ namespace LP_PopovD_App
         private readonly List<PanelDissolve> panels = new();
         private readonly SnowSeed[] dust = SnowDrawing.Seeds(380, 81230);
         private readonly PointF[][] dustPaths;
+        private static readonly PointF[][] ribbonPaths=PrepareRibbonPaths();
         private const float DustStepSeconds = .03f;
         private readonly SnowSeed[] wind = SnowDrawing.Seeds(252, 81624);
         private readonly SnowSeed[] squall = SnowDrawing.Seeds(176, 73591);
@@ -285,7 +286,7 @@ namespace LP_PopovD_App
                 g.CompositingMode = CompositingMode.SourceCopy;
                 // Статичная ткань остаётся в нативном разрешении, а динамика — в лёгком буфере.
                 Bitmap background = milliseconds <= 0 ? before : clean;
-                g.DrawImageUnscaled(background, Point.Empty);
+                g.DrawImage(background,new Rectangle(Point.Empty,displaySize),0,0,background.Width,background.Height,GraphicsUnit.Pixel);
                 if (milliseconds <= 0) return;
                 overlayGraphics.CompositingMode = CompositingMode.SourceCopy;
                 overlayGraphics.Clear(Color.Transparent);
@@ -493,6 +494,18 @@ namespace LP_PopovD_App
                 direction.X * eddy);
         }
 
+        private static PointF[][] PrepareRibbonPaths()
+        {
+            var paths=new PointF[14][];
+            for(int side=0;side<2;side++)for(int band=0;band<7;band++)
+            {
+                var points=new PointF[29];
+                for(int k=0;k<points.Length;k++)points[k]=WindPath(side==0,(band+.5f)/7,k/28f);
+                paths[side*7+band]=points;
+            }
+            return paths;
+        }
+
         private void DrawWind(Graphics g, float time)
         {
             float intensity = WindIntensity(time);
@@ -508,26 +521,16 @@ namespace LP_PopovD_App
             for (int side = 0; side < 2; side++)
                 for (int band = 0; band < 7; band++)
                 {
-                    bool left = side == 0;
-                    float lane = (band + .5f) / 7;
                     ribbon.Reset();
-                    for (int k = 0; k <= 28; k++)
+                    PointF prev=PointF.Empty;
+                    var points=ribbonPaths[side*7+band];
+                    for(int k=0;k<points.Length;k++)
                     {
-                        float p = k / 28f;
-                        PointF point = WindPath(left, lane, p);
-                        float bend = MathF.Sin(time * 8.3f + band * 1.4f + p * 13f) *
-                            6.5f * MathF.Sin(p * MathF.PI);
-                        point.X += bend;
-                        if (k == 0) ribbon.StartFigure();
-                        else
-                        {
-                            PointF prev = WindPath(left, lane, (k - 1) / 28f);
-                            float oldBend = MathF.Sin(time * 8.3f + band * 1.4f +
-                                (k - 1) / 28f * 13f) * 6.5f *
-                                MathF.Sin((k - 1) / 28f * MathF.PI);
-                            prev.X += oldBend;
-                            ribbon.AddLine(prev, point);
-                        }
+                        float p=k/28f;
+                        PointF point=points[k];
+                        point.X+=MathF.Sin(time*8.3f+band*1.4f+p*13f)*6.5f*MathF.Sin(p*MathF.PI);
+                        if(k==0)ribbon.StartFigure();else ribbon.AddLine(prev,point);
+                        prev=point;
                     }
                     vapor.Color = Color.FromArgb((int)(7 * intensity), 178, 226, 250);
                     vapor.Width = 66 + band % 3 * 21;
@@ -751,7 +754,7 @@ namespace LP_PopovD_App
                 }
             }
         }
-        internal void Draw(Graphics g){lock(gate){if(!disposed)g.DrawImageUnscaled(front,Point.Empty);}}
+        internal void Draw(Graphics g){lock(gate){if(!disposed)g.DrawImage(front,new Rectangle(Point.Empty,front.Size),0,0,front.Width,front.Height,GraphicsUnit.Pixel);}}
         internal Bitmap? Snapshot(){lock(gate){return disposed||failed?null:front.Clone(new Rectangle(Point.Empty,front.Size),PixelFormat.Format32bppPArgb);}}
         private void Release(){if(released)return;released=true;front.Dispose();back.Dispose();drawing.Dispose();}
         public void Dispose(){lock(gate){if(disposed)return;disposed=true;if(!rendering)Release();}}
