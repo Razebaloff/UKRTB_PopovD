@@ -1,7 +1,7 @@
 -- Task14: после Task13. Выполнять владельцем БД. Не изменяет существующие данные.
 BEGIN;
 CREATE OR REPLACE FUNCTION public.hockey_create_booking(p_id uuid,p_account bigint,p_date date,p_slot integer,p_zones integer,p_tenant text)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,pg_temp AS $
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,pg_temp AS $$
 DECLARE h integer; r text; t record; st timestamp; en timestamp; sess integer; a integer; reserve_id integer; o integer;
 BEGIN
  SELECT id_human,role INTO h,r FROM public.hockey_account WHERE id_account=p_account FOR SHARE;
@@ -26,7 +26,7 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION public.hockey_change_booking(p_account bigint,p_id uuid,p_action text,p_tenant text DEFAULT NULL,p_price numeric DEFAULT NULL)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,pg_temp AS $
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog,pg_temp AS $$
 DECLARE b public.hockey_booking%ROWTYPE; r text; next_status text; z record;
 BEGIN
  SELECT role INTO r FROM public.hockey_account WHERE id_account=p_account AND id_human IS NOT NULL FOR SHARE;
