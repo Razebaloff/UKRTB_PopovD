@@ -7,12 +7,40 @@ namespace Verdant.Game;
 internal sealed partial class GameWindow
 {
     private Bitmap? terrain;
+    private float terrainScale;
+    private Level? terrainMap;
     private readonly List<(float Y, Tower? Tower, Enemy? Enemy, Ally? Ally)> renderQueue = new(256);
     private static readonly string[] PriorityNames = ["Первый", "Последний", "Сильнейший", "Ближайший"];
     private void MakeTerrain(Level map)
     {
-        terrain?.Dispose(); terrain = new Bitmap(960, 640);
-        using var g = Graphics.FromImage(terrain); g.SmoothingMode = SmoothingMode.AntiAlias;
+        terrain?.Dispose(); terrain = null; terrainScale = 0; terrainMap = map;
+    }
+    private void DrawTerrain(Graphics g, Level map)
+    {
+        // At export resolution draw original geometry, not an enlarged bitmap.
+        if (exportRendering || scale > 4f)
+        {
+            PaintTerrain(g, map);
+            return;
+        }
+        // Cache at or above the native physical pixel density; cap at ~38 MiB.
+        float wanted = Math.Clamp(MathF.Ceiling(scale * 2f) / 2f, 2f, 4f);
+        if (terrain is null || terrainScale != wanted || !ReferenceEquals(terrainMap, map))
+        {
+            terrain?.Dispose(); terrain = null;
+            using var next = new Bitmap((int)(960 * wanted), (int)(640 * wanted), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using (var buffer = Graphics.FromImage(next))
+            {
+                ConfigureGraphics(buffer, true);
+                buffer.ScaleTransform(wanted, wanted);
+                PaintTerrain(buffer, map);
+            }
+            terrain = (Bitmap)next.Clone(); terrainScale = wanted; terrainMap = map;
+        }
+        g.DrawImage(terrain!, new RectangleF(0, 0, 960, 640), new RectangleF(0, 0, terrain!.Width, terrain.Height), GraphicsUnit.Pixel);
+    }
+    private static void PaintTerrain(Graphics g, Level map)
+    {
         Color[] ground = [Color.FromArgb(64, 101, 65), Color.FromArgb(54, 89, 79), Color.FromArgb(64, 78, 101), Color.FromArgb(83, 67, 64)];
         Color[] dark = [Color.FromArgb(37, 68, 48), Color.FromArgb(32, 57, 59), Color.FromArgb(40, 47, 71), Color.FromArgb(47, 40, 45)];
         using var gradient = new LinearGradientBrush(new Rectangle(0, 0, 960, 640), ground[map.Theme], dark[map.Theme], 70);
@@ -105,7 +133,7 @@ internal sealed partial class GameWindow
     private void DrawBattle(Graphics g)
     {
         if (battle is not { } b) return;
-        if (terrain is not null) g.DrawImageUnscaled(terrain, 0, 0);
+        DrawTerrain(g, b.Map);
         var world = g.Save(); g.SetClip(new RectangleF(0, 75, 960, 550));
         var tower = b.Towers.Find(t => t.Site == selectedSite);
         if (tower is not null)
