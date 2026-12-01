@@ -63,7 +63,7 @@ namespace LP_PopovD_App
                 }
                 finally{CryptographicOperations.ZeroMemory(raw);}
             }
-            catch(Exception e) when(e is IOException or UnauthorizedAccessException or CryptographicException or JsonException)
+            catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or CryptographicException or JsonException)
             {
                 Warning="Не удалось прочитать защищённые сессии. Войдите заново.";
                 return new(Guid.NewGuid(),new());

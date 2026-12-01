@@ -53,7 +53,7 @@ try
     catch (InvalidOperationException) { tests++; }
     Check(await db.VerifyLoginAsync("HockeyPlayer", "strong-password-0123") == null,
         "No database record before email confirmation");
-    await registration.CompleteRegistrationAsync(delivered!);
+    Check(await registration.CompleteRegistrationAsync(delivered!)=="HockeyPlayer","Registration returns verified identity");
     Check(!registration.RegistrationCodeRequested, "OTP consumed");
     Check(await db.VerifyLoginAsync("HockeyPlayer", "strong-password-0123") == "player@example.com",
         "Verified registration stored in SQLite");
@@ -104,7 +104,7 @@ try
         throw new Exception("Invalid login OTP accepted");
     }
     catch (InvalidOperationException) { tests++; }
-    login.CompleteLogin(delivered!);
+    Check(login.CompleteLogin(delivered!)=="HockeyPlayer","Login returns verified pending identity");
     Check(!login.LoginCodeRequested, "Login OTP consumed and successful");
     // Демонстрационный режим по умолчанию: никакой SMTP-отправки,
     // любое НЕПУСТОЕ значение кода, запись в настоящую SQLite.

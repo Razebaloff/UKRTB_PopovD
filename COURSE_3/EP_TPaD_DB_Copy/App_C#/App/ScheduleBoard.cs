@@ -470,7 +470,7 @@ namespace LP_PopovD_App
                 {
                     if(actor.Role=="user")
                     {
-                        using var profile=new UserProfileForm(Login);
+                        using var profile=new UserProfileForm(session,initialActor:actor);
                         if(profile.ShowDialog(FindForm())!=DialogResult.OK)return;
                     }
                     else

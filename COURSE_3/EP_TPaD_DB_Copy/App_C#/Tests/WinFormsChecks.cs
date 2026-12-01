@@ -70,6 +70,7 @@ internal static class WinFormsChecks
             checks += ButtonDpiChecks.Run();
             checks += VerificationRevealChecks.Run();
             checks += VisualFeedbackChecks.Run();
+            checks += ProfileDialogs();
             string reportPath=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".pdf");
             try
             {
@@ -91,6 +92,32 @@ internal static class WinFormsChecks
             return 1;
         }
         finally { AppDomain.CurrentDomain.FirstChanceException -= Observe; }
+    }
+
+    private static int ProfileDialogs()
+    {
+        Assembly app=typeof(Form1).Assembly;
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
+        object Make(string name,params object?[] args)=>Activator.CreateInstance(app.GetType("LP_PopovD_App."+name,true)!,flags,null,args,CultureInfo.InvariantCulture)!;
+        var actor=Make("HockeyActor",1L,"test-a","user","Иванов","Иван","","a@example.invalid");
+        using var hub=(Form)Make("ProfileHubForm",actor,null);
+        var captions=Descendants(hub).OfType<Button>().Select(b=>b.Text).ToArray();
+        if(!new[]{"ПРОФИЛЬ","ДАННЫЕ АККАУНТА","СМЕНИТЬ АККАУНТ"}.All(captions.Contains))
+            throw new InvalidOperationException("Missing profile action.");
+        Type saved=app.GetType("LP_PopovD_App.SavedDeviceAccount",true)!;
+        Array entries=Array.CreateInstance(saved,2);
+        entries.SetValue(Make("SavedDeviceAccount",1L,"test-a"),0);
+        entries.SetValue(Make("SavedDeviceAccount",2L,"test-b"),1);
+        using var chooser=(Form)Make("SwitchAccountForm",entries,(long?)1,null);
+        var list=Descendants(chooser).OfType<ListBox>().Single();
+        var select=Descendants(chooser).OfType<Button>().Single(b=>b.Text=="ПЕРЕКЛЮЧИТЬСЯ");
+        if(list.Items.Count!=2||select.Enabled)throw new InvalidOperationException("Current account must not be selectable.");
+        list.SelectedIndex=1;
+        if(!select.Enabled)throw new InvalidOperationException("Second account unavailable.");
+        using var details=(Form)Make("AccountDetailsForm",Make("AccountDetails",1L,"test-a","a@example.invalid","user",DateTime.UtcNow));
+        var fields=Descendants(details).OfType<TextBox>().ToArray();
+        if(fields.Length!=5||fields.Any(f=>!f.ReadOnly))throw new InvalidOperationException("Account details must be read only.");
+        return 4;
     }
 
     private static IEnumerable<Control> Descendants(Control root)

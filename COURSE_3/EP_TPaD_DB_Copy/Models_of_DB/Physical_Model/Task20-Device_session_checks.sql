@@ -6,6 +6,8 @@ DECLARE a bigint; b bigint; d1 uuid:=gen_random_uuid(); d2 uuid:=gen_random_uuid
  t1 bytea:=sha256(convert_to(gen_random_uuid()::text,'UTF8'));
  t2 bytea:=sha256(convert_to(gen_random_uuid()::text,'UTF8'));
  t3 bytea:=sha256(convert_to(gen_random_uuid()::text,'UTF8'));
+ t4 bytea:=sha256(convert_to(gen_random_uuid()::text,'UTF8'));
+ t5 bytea:=sha256(convert_to(gen_random_uuid()::text,'UTF8'));
  suffix text:=replace(gen_random_uuid()::text,'-','');
 BEGIN
  INSERT INTO public.hockey_account(login,email,password_salt,password_hash,password_iterations)
@@ -26,6 +28,15 @@ BEGIN
     (SELECT id_account FROM public.hockey_resolve_device_session(d2,t3)) IS DISTINCT FROM a THEN RAISE EXCEPTION 'Logout affected other sessions'; END IF;
  UPDATE public.hockey_account SET role='manager' WHERE id_account=a;
  IF EXISTS(SELECT 1 FROM public.hockey_resolve_device_session(d2,t3)) THEN RAISE EXCEPTION 'Role invalidation failed'; END IF;
+ PERFORM public.hockey_issue_device_session(b,d1,t4);
+ IF EXISTS(SELECT 1 FROM public.hockey_resolve_device_session(d1,t2)) OR
+    (SELECT id_account FROM public.hockey_resolve_device_session(d1,t4)) IS DISTINCT FROM b THEN RAISE EXCEPTION 'Rotation failed'; END IF;
+ PERFORM public.hockey_issue_device_session(b,d2,t5);
+ UPDATE public.hockey_account SET password_hash=decode(repeat('55',32),'hex') WHERE id_account=b;
+ IF EXISTS(SELECT 1 FROM public.hockey_resolve_device_session(d1,t4)) OR
+    EXISTS(SELECT 1 FROM public.hockey_resolve_device_session(d2,t5)) THEN RAISE EXCEPTION 'Password invalidation failed'; END IF;
+ IF has_table_privilege('hockey_runtime','public.hockey_device_session','SELECT,INSERT,UPDATE,DELETE') THEN
+    RAISE EXCEPTION 'Runtime must not have direct session table access'; END IF;
  RAISE NOTICE 'Device session checks: PASS';
 END $$;
 ROLLBACK;
