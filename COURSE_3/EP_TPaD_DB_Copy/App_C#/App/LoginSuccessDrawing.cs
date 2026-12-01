@@ -35,6 +35,7 @@ namespace LP_PopovD_App
             bool registration = false)
         {
             displaySize = size;
+            light.Prepare(size);
             int width = Math.Min(size.Width, 960);
             this.size = new Size(width, Math.Max(1, (int)MathF.Round(size.Height * width / (float)size.Width)));
             this.before = before;
@@ -723,7 +724,18 @@ namespace LP_PopovD_App
         {
             this.drawing = drawing;
             front = drawing.Render(0);
-            try { back = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb); back.SetResolution(96, 96); }
+            try
+            {
+                back = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    back.SetResolution(96,96);
+                    // Прогрев затратной фазы до старта часов: JIT, GDI+ и световой слой.
+                    using Graphics warm=Graphics.FromImage(back);
+                    drawing.Draw(warm,1200);
+                }
+                catch{back.Dispose();throw;}
+            }
             catch { front.Dispose(); throw; }
         }
 
@@ -787,8 +799,9 @@ namespace LP_PopovD_App
                     }
                     frameReady();
                     if (time >= LoginSuccessDrawing.DurationMilliseconds) break;
-                    // Абсолютная сетка времени, без накопления задержки от Task.Delay.
-                    next=(Math.Floor(clock.Elapsed.TotalMilliseconds/interval)+1)*interval;
+                    // Сохраняем 60 Гц при запасе времени. Если кадр уже занял
+                    // весь бюджет, начинаем следующий сразу, без лишнего простоя.
+                    next=Math.Max(next+interval,clock.Elapsed.TotalMilliseconds);
                 }
             }
             catch (Exception e)

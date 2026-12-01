@@ -116,6 +116,8 @@ namespace LP_PopovD_App
             return result;
         }
 
+        internal void Prepare(Size size) => EnsureLayer(size);
+
         private void EnsureLayer(Size size)
         {
             if(layer?.Size==size)return;
