@@ -34,10 +34,10 @@ namespace LP_PopovD_App
         }
         internal static void Xor(byte[] data,byte[] baseline)
         {
-            var a=MemoryMarshal.Cast<byte,ulong>(data.AsSpan());
-            var b=MemoryMarshal.Cast<byte,ulong>(baseline.AsSpan());
-            for(int i=0;i<a.Length;i++)a[i]^=b[i];
-            for(int i=a.Length*8;i<data.Length;i++)data[i]^=baseline[i];
+            int stride=System.Numerics.Vector<byte>.Count,i=0;
+            for(;i<=data.Length-stride;i+=stride)
+                (new System.Numerics.Vector<byte>(data,i)^new System.Numerics.Vector<byte>(baseline,i)).CopyTo(data,i);
+            for(;i<data.Length;i++)data[i]^=baseline[i];
         }
     }
 
@@ -48,9 +48,9 @@ namespace LP_PopovD_App
         private const long CacheLimit=384L*1024*1024;
         private readonly object gate=new();
         private readonly Size size;
-        private readonly byte[] baseline,decode;
+        private readonly byte[] baseline;
+        private byte[] front,back;
         private readonly byte[][] cached;
-        private Bitmap front,back;
         private bool started,running,disposed,released,failed,finishSoon;
         private int published,painted=-1,paintCount,skipped;
         private readonly List<double> decodeTimes=new(FrameCount),paintGaps=new(FrameCount);
@@ -62,48 +62,87 @@ namespace LP_PopovD_App
             this.size=size;
             var preparation=Stopwatch.StartNew();
             int bytes=checked(size.Width*size.Height*4);
-            baseline=new byte[bytes];decode=new byte[bytes];cached=new byte[FrameCount][];
+            baseline=new byte[bytes];front=new byte[bytes];back=new byte[bytes];cached=new byte[FrameCount][];
             drawing.CopyCleanPixels(baseline);
-            front=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
-            try
+            byte[] compressed=new byte[BrotliEncoder.GetMaxCompressedLength(bytes)];
+            using Bitmap canvas=new(size.Width,size.Height,PixelFormat.Format32bppPArgb);
+            canvas.SetResolution(96,96);
+            for(int i=0;i<FrameCount;i++)
             {
-                back=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
-                try
-                {
-                    front.SetResolution(96,96);back.SetResolution(96,96);
-                    byte[] compressed=new byte[BrotliEncoder.GetMaxCompressedLength(bytes)];
-                    // Один рендерер и один полноразмерный временный кадр:
-                    // нет конкурирующих GDI+ операций и роста памяти на число кадров.
-                    {
-                        // Нулевой кадр и далее строго 60 кадров/с.
-                        for(int i=0;i<FrameCount;i++)
-                        {
-                            cancel.ThrowIfCancellationRequested();
-                            using(Graphics target=Graphics.FromImage(back))drawing.Draw(target,i*1000f/Fps);
-                            LoginFramePixels.Read(back,decode);
-                            LoginFramePixels.Xor(decode,baseline);
-                            if(!BrotliEncoder.TryCompress(decode,compressed,out int written,quality:1,window:22))
-                                throw new InvalidOperationException("Не удалось сжать кадр анимации.");
-                            cacheBytes+=written;
-                            if(cacheBytes>CacheLimit)
-                                throw new InvalidOperationException("Недостаточно бюджета памяти для полноразмерной анимации.");
-                            cached[i]=compressed.AsSpan(0,written).ToArray();
-                        }
-                    }
-                    Decode(0,front);
-                    prepareMs=preparation.Elapsed.TotalMilliseconds;
-                }
-                catch{back.Dispose();throw;}
+                cancel.ThrowIfCancellationRequested();
+                using(Graphics target=Graphics.FromImage(canvas))drawing.Draw(target,i*1000f/Fps);
+                LoginFramePixels.Read(canvas,back);
+                LoginFramePixels.Xor(back,baseline);
+                if(!BrotliEncoder.TryCompress(back,compressed,out int written,quality:1,window:22))
+                    throw new InvalidOperationException("Не удалось сжать кадр анимации.");
+                cacheBytes+=written;
+                if(cacheBytes>CacheLimit)
+                    throw new InvalidOperationException("Недостаточно бюджета памяти для полноразмерной анимации.");
+                cached[i]=compressed.AsSpan(0,written).ToArray();
             }
-            catch{front.Dispose();throw;}
+            cancel.ThrowIfCancellationRequested();
+            Decode(0,front);
+            prepareMs=preparation.Elapsed.TotalMilliseconds;
         }
 
-        private void Decode(int index,Bitmap target)
+        private void Decode(int index,byte[] target)
         {
-            if(!BrotliDecoder.TryDecompress(cached[index],decode,out int written)||written!=decode.Length)
+            if(!BrotliDecoder.TryDecompress(cached[index],target,out int written)||written!=target.Length)
                 throw new InvalidDataException("Повреждён кэш кадра.");
-            LoginFramePixels.Xor(decode,baseline);
-            LoginFramePixels.Write(target,decode);
+            LoginFramePixels.Xor(target,baseline);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BitmapInfo
+        {
+            internal uint Size;
+            internal int Width,Height;
+            internal ushort Planes,BitCount;
+            internal uint Compression,SizeImage;
+            internal int XPelsPerMeter,YPelsPerMeter;
+            internal uint ClrUsed,ClrImportant;
+        }
+        [DllImport("gdi32.dll",ExactSpelling=true)]
+        private static extern int SetDIBitsToDevice(IntPtr hdc,int xDest,int yDest,uint width,uint height,
+            int xSrc,int ySrc,uint startScan,uint scanLines,IntPtr bits,ref BitmapInfo info,uint usage);
+
+        private void Present(Graphics g)
+        {
+            // Нативный top-down DIB: одна передача 32-битных пикселей, без
+            // GDI+ ресэмплинга, LockBits или альфа-смешивания на UI.
+            var info=new BitmapInfo{Size=40,Width=size.Width,Height=-size.Height,Planes=1,BitCount=32,
+                SizeImage=(uint)front.Length};
+            int copied=0;
+            if(OperatingSystem.IsWindows())
+            {
+                GCHandle pin=GCHandle.Alloc(front,GCHandleType.Pinned);
+                try
+                {
+                    IntPtr hdc=g.GetHdc();
+                    try
+                    {
+                        copied=SetDIBitsToDevice(hdc,0,0,(uint)size.Width,(uint)size.Height,
+                            0,0,0,(uint)size.Height,pin.AddrOfPinnedObject(),ref info,0);
+                    }
+                    finally{g.ReleaseHdc(hdc);}
+                }
+                finally{pin.Free();}
+            }
+            // Запасной путь для несовместимого драйвера; разрешение то же.
+            if(copied<=0)
+            {
+                using var bitmap=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
+                bitmap.SetResolution(96,96);
+                LoginFramePixels.Write(bitmap,front);
+                var state=g.Save();
+                try
+                {
+                    g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                    g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.None;
+                    g.DrawImage(bitmap,new Rectangle(Point.Empty,size),0,0,size.Width,size.Height,GraphicsUnit.Pixel);
+                }
+                finally{g.Restore(state);}
+            }
         }
 
         internal bool Finished{get{lock(gate)return failed||(published==FrameCount-1&&painted==published);}}
@@ -183,7 +222,7 @@ namespace LP_PopovD_App
             {
                 if(disposed)return;
                 // Ровно одна копия готового кадра без масштабирования.
-                g.DrawImageUnscaled(front,0,0);
+                Present(g);
                 if(painted==published)return;
                 if(painted>=0)
                 {
@@ -196,20 +235,23 @@ namespace LP_PopovD_App
         }
         internal Bitmap? Snapshot()
         {
-            lock(gate)return disposed||failed?null:front.Clone(new Rectangle(Point.Empty,size),PixelFormat.Format32bppPArgb);
+            lock(gate)
+            {
+                if(disposed||failed)return null;
+                Bitmap result=new(size.Width,size.Height,PixelFormat.Format32bppPArgb);
+                try{result.SetResolution(96,96);LoginFramePixels.Write(result,front);return result;}
+                catch{result.Dispose();throw;}
+            }
         }
         private void Release()
         {
             if(released)return;
             released=true;
-            front.Dispose();back.Dispose();
             // Кадры с полями авторизации остаются только в памяти.
             // Отчёт не содержит логинов, кодов, паролей или изображений.
-            Array.Clear(baseline);Array.Clear(decode);
-            foreach(byte[] frame in cached)if(frame!=null)Array.Clear(frame);
             var report=new
             {
-                version="prepared-frames-v1",width=size.Width,height=size.Height,
+                version="prepared-frames-v2-native",width=size.Width,height=size.Height,
                 targetFps=Fps,expectedFrames=FrameCount,paintedFrames=paintCount,skippedFrames=skipped,
                 preparationMs=prepareMs,compressedMiB=cacheBytes/1048576d,
                 playbackMs=lastPaint,decodeP95Ms=P95(decodeTimes),paintGapP95Ms=P95(paintGaps),
@@ -217,6 +259,8 @@ namespace LP_PopovD_App
             };
             _=Task.Run(()=>
             {
+                Array.Clear(baseline);Array.Clear(front);Array.Clear(back);
+                foreach(byte[] frame in cached)if(frame!=null)Array.Clear(frame);
                 try
                 {
                     string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LP_PopovD_App","diagnostics");

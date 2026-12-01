@@ -62,7 +62,7 @@ namespace LP_PopovD_App
             _ => AppScreen.Entry
         };
 
-        private bool Busy => loading || preparingAction || stickAnimation.Active || transitionFrom != null || loginSuccess != null || verificationReveal != null;
+        private bool Busy => loading || preparingAction || successPreparing || stickAnimation.Active || transitionFrom != null || loginSuccess != null || verificationReveal != null;
         private SceneSurfaceKey CurrentKey => new(screen,
             screen == AppScreen.Login ? loginFlow.CodeRequested :
             screen == AppScreen.Registration && accounts.RegistrationCodeRequested);
@@ -245,6 +245,12 @@ namespace LP_PopovD_App
             Debug.WriteLine("Scene rendering failed: " + error.GetType().Name);
         }
 
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            // Готовый кадр полностью закрывает фон, повторная заливка не нужна.
+            if(loginSuccess==null)base.OnPaintBackground(e);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
@@ -280,7 +286,10 @@ namespace LP_PopovD_App
                             {
                                 Interlocked.Exchange(ref notificationPending, 0);
                                 if (ReferenceEquals(loginSuccess, frames) && !IsDisposed && !Disposing)
+                                {
                                     Invalidate();
+                                    Update(); // Готовый кадр предъявляется сразу, не ждёт очереди WM_PAINT.
+                                }
                             }));
                         }
                         catch (InvalidOperationException)
@@ -1124,71 +1133,84 @@ namespace LP_PopovD_App
 
         private async Task StartSuccessAnimation(Bitmap cleanSurface, bool registration)
         {
-            // Обе ветки используют одну последовательность LoginSuccessDrawing.
-            // Конфигурация регистрации учитывает дополнительное поле почты.
-            successLogin = loginInput.Value.Trim();
-            successRemember = !registration && rememberCheck.Checked;
-            Bitmap before = CaptureScreen();
-            Bitmap clean;
+            successLogin=loginInput.Value.Trim();
+            successRemember=!registration&&rememberCheck.Checked;
+            var cache=surfaces;
+            Bitmap? before=null,clean=null;
+            var cancellation=new CancellationTokenSource();
+            successPreparation=cancellation;
+            successPreparing=true;successFromRegistration=registration;
             try
             {
-                clean = cleanSurface.Clone(new Rectangle(Point.Empty, cleanSurface.Size),
-                    PixelFormat.Format32bppPArgb);
-            }
-            catch
-            {
-                before.Dispose();
-                if (!registration) loginFlow.CancelAnimation();
-                throw;
-            }
-            try
-            {
-                using (Graphics graphics = Graphics.FromImage(clean))
+                before=CaptureScreen();
+                clean=cleanSurface.Clone(new Rectangle(Point.Empty,cleanSurface.Size),PixelFormat.Format32bppPArgb);
+                using(Graphics graphics=Graphics.FromImage(clean))
                 {
-                    StickFeedbackDrawing.Draw(graphics, ClientSize);
-                    DrawTitleGlow(graphics, ClientRectangle);
+                    StickFeedbackDrawing.Draw(graphics,ClientSize);
+                    DrawTitleGlow(graphics,ClientRectangle);
                 }
                 Size size=ClientSize;
-                var cache=surfaces;
                 string name=successLogin;
-                successPreparing=true;successFromRegistration=registration;
-                var cancellation=new CancellationTokenSource();
-                successPreparation=cancellation;
+                authStatus="Подготовка анимации…";
                 HideScreenControls();
-                LoginSuccessFrames ready;
-                try
+                Invalidate();
+                // Владение снимками передаётся только рабочей задаче.
+                Bitmap initial=before,background=clean;
+                before=clean=null;
+                var ready=await Task.Run(()=>
                 {
-                    ready=await Task.Run(()=>{
-                        using var drawing=new LoginSuccessDrawing(size,before,clean,name,registration);
+                    LoginSuccessDrawing? drawing=null;
+                    try
+                    {
+                        drawing=new LoginSuccessDrawing(size,initial,background,name,registration);
                         return new LoginSuccessFrames(drawing,size,cancellation.Token);
-                    });
-                }
-                finally
-                {
-                    if(ReferenceEquals(successPreparation,cancellation))successPreparation=null;
-                    cancellation.Dispose();
-                }
-                if(cache!=surfaces||IsDisposed||Disposing){ready.Dispose();return;}
+                    }
+                    finally
+                    {
+                        if(drawing!=null)drawing.Dispose();
+                        else{initial.Dispose();background.Dispose();}
+                    }
+                });
+                if(cache!=surfaces||IsDisposed||Disposing||cancellation.IsCancellationRequested)
+                {ready.Dispose();return;}
                 successPreparing=false;
                 loginSuccess=ready;
+                successFromRegistration=registration;
+                HideScreenControls();
+                ActiveControl=null;
+                successClock.Reset();
+                successTimer.Start();
+                Invalidate(true);
             }
-            catch
+            catch(Exception error)
             {
-                // На отмене из-за смены размера старый запрос не меняет новую сцену.
-                if (IsDisposed || Disposing) return;
+                if(cache!=surfaces||IsDisposed||Disposing||cancellation.IsCancellationRequested)return;
+                // Пароль/код уже подтверждены. Сбой рендера не отменяет вход.
+                Trace.WriteLine("Login preparation: "+error.GetType().Name);
+                try
+                {
+                    string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LP_PopovD_App","diagnostics");
+                    string json=System.Text.Json.JsonSerializer.Serialize(new{version="prepared-frames-v2-native",completed=false,phase="preparation",error=error.GetType().Name});
+                    _=Task.Run(()=>{try{Directory.CreateDirectory(dir);File.WriteAllText(Path.Combine(dir,"login-playback.json"),json);}catch(IOException){}catch(UnauthorizedAccessException){}});
+                }
+                catch(Exception diagnosticError){Trace.WriteLine(diagnosticError.GetType().Name);}
                 successPreparing=false;
-                before.Dispose();
-                clean.Dispose();
-                if (!registration) loginFlow.CancelAnimation();
-                throw;
+                authenticatedLogin=successLogin;
+                if(!registration)
+                {
+                    rememberedLogin=successRemember?successLogin:"";
+                    _=preferences.SaveAsync(successLogin,successRemember);
+                }
+                successFromRegistration=false;
+                preparingAction=false;
+                await NavigateAsync(AppScreen.Menu,Center(submitButton));
             }
-
-            successFromRegistration = registration;
-            HideScreenControls();
-            ActiveControl = null;
-            successClock.Reset();
-            successTimer.Start();
-            Invalidate(true);
+            finally
+            {
+                before?.Dispose();clean?.Dispose();
+                if(ReferenceEquals(successPreparation,cancellation))successPreparation=null;
+                cancellation.Dispose();
+            }
         }
 
         private void CompleteLoginAnimation()

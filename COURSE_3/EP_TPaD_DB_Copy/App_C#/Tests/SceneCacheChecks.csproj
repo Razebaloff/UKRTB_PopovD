@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="SceneCacheChecks.cs" />
     <Compile Include="../App/*Drawing.cs" />
+    <Compile Include="../App/LoginSuccessFrames.cs" />
     <Compile Include="../App/AppScreen.cs" />
     <Compile Include="../App/ArtworkResources.cs" />
     <Compile Include="../App/RinkTypography.cs" />
