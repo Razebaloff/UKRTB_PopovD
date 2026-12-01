@@ -221,7 +221,13 @@ namespace LP_PopovD_App
             var cancel=new Button{Text="Отмена",AutoSize=true,DialogResult=DialogResult.Cancel};
             panel.Controls.Add(errorLabel);
             tenant.TextChanged+=(_,_)=>{errors.SetError(tenant,"");errorLabel.Text="";};
-            price.TextChanged+=(_,_)=>{errors.SetError(price,"");errorLabel.Text="";};
+            price.TextChanged+=(_,_)=>{
+                if(initialRole!="administrator")return;
+                bool valid=OrderPriceInput.TryParse(price.Text,out _,out string message);
+                errors.SetError(price,valid?"":message);
+                errorLabel.Text=valid?"":message;
+                price.BackColor=valid?SystemColors.Window:Color.FromArgb(255,225,222);
+            };
             save.Click+=(_,_)=>{
                 errors.Clear();errorLabel.Text="";
                 if(string.IsNullOrWhiteSpace(tenant.Text)||tenant.Text.Any(char.IsControl))
@@ -230,7 +236,11 @@ namespace LP_PopovD_App
                 if(initialRole=="administrator")
                 {
                     if(!OrderPriceInput.TryParse(price.Text,out decimal parsed,out string parseError))
-                    {errorLabel.Text=parseError;errors.SetError(price,parseError);price.Focus();return;}
+                    {
+                        errorLabel.Text=parseError;errors.SetError(price,parseError);
+                        MessageBox.Show(d,parseError,"Некорректная стоимость",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                        price.Focus();return;
+                    }
                     if(price.Text.Trim()!=initialPrice)newPrice=parsed;
                 }
                 try
