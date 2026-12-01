@@ -17,6 +17,42 @@ static Enemy AddEnemy(Battle b, EnemyKind kind, float distance = 200, float? hea
     b.Enemies.Add(e); return e;
 }
 
+Check("Target priority changes select legal enemies and cycle", () =>
+{
+    var b = new Battle(Arena());
+    Require(b.Build(0, TowerKind.Ranger), "build");
+    var tower = b.Towers[0];
+    var a = AddEnemy(b, EnemyKind.Raider, 180, 400);
+    var c = AddEnemy(b, EnemyKind.Raider, 240, 800);
+    Require(b.CycleTargetPriority(tower) && tower.Priority == TargetPriority.Last, "last priority");
+    b.Tick(Battle.Step);
+    Require(a.Health < 400 && c.Health == 800, "last targeting");
+    Require(b.CycleTargetPriority(tower) && tower.Priority == TargetPriority.Strongest, "strongest priority");
+    tower.Cooldown = 0;
+    b.Tick(Battle.Step);
+    Require(c.Health < 800, "strongest targeting");
+    Require(b.CycleTargetPriority(tower) && b.CycleTargetPriority(tower) && tower.Priority == TargetPriority.First, "cycle");
+});
+Check("Animation follows motion and attack rather than wall clock", () =>
+{
+    var b = new Battle(Arena());
+    var enemy = AddEnemy(b, EnemyKind.Raider, 100, 400);
+    b.Tick(Battle.Step);
+    Require(enemy.MoveBlend > 0 && enemy.WalkPhase > 0 && enemy.Facing == 1, "walk pose");
+    b.Build(0, TowerKind.Ranger);
+    enemy.Distance = 200; enemy.Position = b.Map.Routes[0].At(200);
+    b.Tick(Battle.Step);
+    Require(b.Towers[0].AttackAnimation > 0 && enemy.HitFlash > 0, "combat pose");
+});
+Check("Wave previews are cached, deterministic, and grouped", () =>
+{
+    var b = new Battle(Arena(waves: 5));
+    var plan = b.PlanWave(3);
+    Require(ReferenceEquals(plan, b.PlanWave(3)), "preview allocation");
+    Require(plan.Count == 14 && plan[1].Time - plan[0].Time < .83f, "cohort cadence");
+    Require(plan.SequenceEqual(new Battle(Arena(waves: 5)).PlanWave(3)), "nondeterministic wave");
+});
+
 Check("All 12 maps have valid roads and usable plots", () =>
 {
     Require(Content.Levels.Length == 12, "campaign size");
