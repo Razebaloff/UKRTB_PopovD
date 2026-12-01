@@ -32,6 +32,25 @@ internal sealed partial class GameWindow
             Art.Ellipse(g, Color.FromArgb(65, 48, 113, 119), p.X - 55, p.Y - 25, 110, 49);
             for (int j = 0; j < 4; j++) Art.Line(g, Color.FromArgb(36, 172, 221, 208), 1, new(p.X - 25 + j * 7, p.Y - 13 + j * 10), new(p.X + 22 + j * 5, p.Y - 13 + j * 10));
         }
+        // Cached ground detail: stones, grass blades and leaf clusters away from roads.
+        for (int i = 0; i < 650; i++)
+        {
+            var p = new Vector2(random.Next(18, 942), random.Next(86, 627));
+            if (map.Routes.Any(r => Vector2.DistanceSquared(p, r.Nearest(p)) < 37 * 37) ||
+                map.Sites.Any(q => Vector2.DistanceSquared(q, p) < 33 * 33)) continue;
+            float size = random.Next(2, 7);
+            if (i % 5 == 0)
+            {
+                Art.Ellipse(g, Color.FromArgb(55, 0, 0, 0), p.X - 3, p.Y, size + 5, size * .5f);
+                Art.Polygon(g, Color.FromArgb(105, 142, 137, 114), new(p.X - size, p.Y), new(p.X - size * .4f, p.Y - size), new(p.X + size * .5f, p.Y - size * .7f), new(p.X + size, p.Y));
+            }
+            else
+            {
+                Color blade = Color.FromArgb(90, map.Theme == 3 ? Color.SandyBrown : Color.DarkSeaGreen);
+                for (int j = -1; j <= 1; j++)
+                    Art.Line(g, blade, .8f, new(p.X, p.Y), new(p.X + j * size * .55f, p.Y - size));
+            }
+        }
         foreach (var route in map.Routes)
         {
             var points = route.Points.Select(Art.P).ToArray();
