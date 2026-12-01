@@ -80,6 +80,19 @@ public sealed class Battle
         if (State != BattleState.Playing || !Towers.Contains(t) || t.Level < 4 || t.Skill >= 3 || Gold < t.SkillCost) return false;
         Gold -= t.SkillCost; t.Spent += t.SkillCost; t.Skill++; return true;
     }
+    public bool ImproveMastery(Tower t)
+    {
+        if (State != BattleState.Playing || !Towers.Contains(t) || t.Level != 4 || t.Branch < 0 || t.Mastery >= 2 || Gold < t.MasteryCost) return false;
+        int cost = t.MasteryCost;
+        Gold -= cost; t.Spent += cost; t.Mastery++;
+        foreach (var a in Allies.Where(a => a.Home == t))
+        {
+            float bonus = GuardHealth(t) - a.MaxHealth;
+            a.MaxHealth += bonus; a.Health += bonus;
+        }
+        AddEffect(EffectKind.Spawn, t.Position, t.Position, 50);
+        return true;
+    }
     public bool Sell(Tower t)
     {
         if (State != BattleState.Playing || !Towers.Remove(t)) return false;
@@ -222,12 +235,12 @@ public sealed class Battle
             var kind = t.Kind == TowerKind.Rune ? DamageKind.Magic : DamageKind.Physical;
             if (t.Kind == TowerKind.Grove)
             {
-                float radius = t.Branch == 1 ? 80 : 55;
+                float radius = (t.Branch == 1 ? 80 : 55) + t.Mastery * 7;
                 foreach (var e in Enemies.Where(e => e.Alive && !e.Spec.Flying && Vector2.Distance(e.Position, target.Position) <= radius).ToArray())
                 {
                     Hit(e, damage, kind);
-                    if (t.Branch == 0) Poison(e, 16 + t.Skill * 8, 3);
-                    if (t.Branch == 1) Slow(e, .45f, 2 + t.Skill * .5f);
+                    if (t.Branch == 0) Poison(e, 16 + t.Skill * 8 + t.Mastery * 5, 3);
+                    if (t.Branch == 1) Slow(e, .45f, 2 + t.Skill * .5f + t.Mastery * .4f);
                 }
                 AddEffect(EffectKind.Rock, t.Position, target.Position, radius);
             }
@@ -235,10 +248,10 @@ public sealed class Battle
             {
                 Hit(target, damage, kind);
                 AddEffect(t.Kind == TowerKind.Ranger ? EffectKind.Arrow : EffectKind.Magic, t.Position, target.Position, 0);
-                if (t.Kind == TowerKind.Ranger && t.Branch == 0) Poison(target, 10 + t.Skill * 7, 4);
-                if (t.Kind == TowerKind.Rune && t.Branch == 1) Slow(target, .4f, 2 + t.Skill * .4f);
+                if (t.Kind == TowerKind.Ranger && t.Branch == 0) Poison(target, 10 + t.Skill * 7 + t.Mastery * 5, 4);
+                if (t.Kind == TowerKind.Rune && t.Branch == 1) Slow(target, .4f - t.Mastery * .04f, 2 + t.Skill * .4f + t.Mastery * .4f);
                 if (t.Kind == TowerKind.Rune && t.Branch == 0)
-                    foreach (var e in Enemies.Where(e => e.Alive && e != target && Vector2.Distance(e.Position, target.Position) < 100).OrderBy(e => Vector2.DistanceSquared(e.Position, target.Position)).Take(2 + t.Skill).ToArray())
+                    foreach (var e in Enemies.Where(e => e.Alive && e != target && Vector2.Distance(e.Position, target.Position) < 100).OrderBy(e => Vector2.DistanceSquared(e.Position, target.Position)).Take(2 + t.Skill + t.Mastery).ToArray())
                     { Hit(e, damage * .6f, kind); AddEffect(EffectKind.Magic, target.Position, e.Position, 0); }
             }
         }
@@ -392,7 +405,7 @@ public sealed class Battle
         float hp = Content.Enemies[(int)kind].Health * multiplier;
         Enemies.Add(new Enemy { Id = nextId++, Kind = kind, RouteIndex = route, Distance = distance, Position = Map.Routes[route].At(distance), Health = hp, MaxHealth = hp });
     }
-    private float GuardHealth(Tower t) => (135 + (t.Level - 1) * 75) * (t.Branch == 0 ? 1.7f : 1) * (1 + t.Skill * .12f) * (1 + perks[2] * .12f);
+    private float GuardHealth(Tower t) => (135 + (t.Level - 1) * 75) * (t.Branch == 0 ? 1.7f : 1) * (1 + t.Skill * .12f) * (1 + t.Mastery * .10f) * (1 + perks[2] * .12f);
     private void AddGuard(Tower t, int index)
     {
         var rally = t.Rally + new Vector2((index - 1) * 13, 4);
