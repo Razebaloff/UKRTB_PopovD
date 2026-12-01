@@ -12,11 +12,10 @@ namespace LP_PopovD_App
         private AppScreen screen = AppScreen.Entry;
         private SceneSurfaceCache? surfaces;
         private Bitmap? sceneCache, transitionFrom, transitionTo, stickBackdrop;
-        private PointF transitionOrigin;
         private TransitionFrameRenderer? transitionRenderer;
         private LoginSuccessFrames? transitionPlayback;
         private LoginEffectsCache? loginEffects;
-        private bool revealOnly, focusCodeAfterTransition, focusInformationOnReturn, exporting;
+        private bool focusCodeAfterTransition, focusInformationOnReturn, exporting;
         private readonly Stopwatch transitionClock = new(), stickClock = Stopwatch.StartNew(),
             successClock = new();
         private readonly System.Windows.Forms.Timer transitionTimer, stickTimer, successTimer;
@@ -315,7 +314,7 @@ namespace LP_PopovD_App
             {loginEffects?.Dispose();loginEffects=null;return;}
             if(ClientSize.Width<1||ClientSize.Height<1)return;
             bool registration=screen==AppScreen.Registration;
-            if(loginEffects?.Size==ClientSize&&loginEffects.Registration==registration)return;
+            if(loginEffects?.Size==ClientSize&&loginEffects.Registration==registration){loginEffects.Resume();return;}
             loginEffects?.Dispose();
             loginEffects=new LoginEffectsCache(ClientSize,registration);
         }
@@ -813,16 +812,26 @@ namespace LP_PopovD_App
         {
             HideScreenControls();
             ActiveControl = null;
-            transitionFrom = before;
-            transitionTo = after;
-            transitionOrigin = origin;
-            transitionRenderer = new TransitionFrameRenderer(ClientSize, before, after, origin, soft,
-                soft ? ToPixels(new RectangleF(495, 495, 610, 220)) : null);
-            int duration=soft?TransitionDrawing.RevealMilliseconds:TransitionDrawing.DurationMilliseconds;
-            var renderer=transitionRenderer;
-            transitionPlayback=new LoginSuccessFrames(ClientSize,duration,
-                (g,ms)=>renderer.Draw(g,ms/duration),new AnimationResources(renderer,before,after),"transition-playback");
-            revealOnly = soft;
+            loginEffects?.Pause();
+            TransitionFrameRenderer? renderer=null;
+            try
+            {
+                renderer=new TransitionFrameRenderer(ClientSize,before,after,origin,soft,
+                    soft?ToPixels(new RectangleF(495,495,610,220)):null);
+                int duration=soft?TransitionDrawing.RevealMilliseconds:TransitionDrawing.DurationMilliseconds;
+                var ready=renderer;
+                transitionPlayback=new LoginSuccessFrames(ClientSize,duration,
+                    (g,ms)=>ready.Draw(g,ms/duration),new AnimationResources(ready,before,after),"transition-playback");
+                transitionRenderer=renderer;
+                transitionFrom=before;transitionTo=after;
+            }
+            catch(Exception error)
+            {
+                renderer?.Dispose();before.Dispose();after.Dispose();
+                Trace.WriteLine("Transition preparation: "+error.GetType().Name);
+                ShowScreenControls();EnsureLoginEffects();Invalidate(true);
+                return;
+            }
             transitionClock.Reset();
             transitionTimer.Start();
             Invalidate(true);
@@ -1165,6 +1174,8 @@ namespace LP_PopovD_App
                 // Keep the existing screen visible until the first frame is ready.
                 // No full animation preparation and no temporary loading inscription.
                 var shared=loginEffects;
+                // Do not compete for CPU/GDI resources with the visible animation.
+                shared?.Pause();
                 // Владение снимками передаётся только рабочей задаче.
                 Bitmap initial=before,background=clean;
                 before=clean=null;
@@ -1263,6 +1274,7 @@ namespace LP_PopovD_App
             successTimer.Stop(); successClock.Reset();
             successPreparation?.Cancel();
             loginSuccess?.Dispose(); loginSuccess = null;
+            loginEffects?.Resume();
             successPreparing=false;
             successFromRegistration = false;
             loginFlow.CancelAnimation();

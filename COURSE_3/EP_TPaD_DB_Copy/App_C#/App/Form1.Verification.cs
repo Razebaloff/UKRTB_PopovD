@@ -71,6 +71,7 @@ namespace LP_PopovD_App
                     g.DrawString(authStatus, font, ink, registration ? JerseyDrawing.StatusBounds : JerseyDrawing.LoginStatusBounds, format);
                     g.Restore(state);
                 }
+                loginEffects?.Pause();
                 verificationReveal = new VerificationRevealDrawing(background, fields, code, codeInput.Bounds);
                 owned.Clear(); // Ownership transferred to the reveal renderer.
                 try
@@ -79,7 +80,7 @@ namespace LP_PopovD_App
                     transitionPlayback=new LoginSuccessFrames(ClientSize,VerificationRevealDrawing.DurationMilliseconds,
                         reveal.Draw,reveal,"verification-playback");
                 }
-                catch{verificationReveal.Dispose();verificationReveal=null;throw;}
+                catch{verificationReveal.Dispose();verificationReveal=null;loginEffects?.Resume();throw;}
                 focusCodeAfterTransition = true;
                 HideScreenControls();
                 ActiveControl = null;

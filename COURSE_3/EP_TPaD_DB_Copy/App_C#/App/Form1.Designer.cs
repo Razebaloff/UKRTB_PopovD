@@ -8,8 +8,8 @@ namespace LP_PopovD_App
         {
             if (disposing)
             {
-                components?.Dispose();
                 DisposeArtwork();
+                components?.Dispose();
             }
             base.Dispose(disposing);
         }

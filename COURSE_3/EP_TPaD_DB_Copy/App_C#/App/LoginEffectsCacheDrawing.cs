@@ -12,6 +12,7 @@ namespace LP_PopovD_App
         private const long Limit=96L*1024*1024;
         private readonly byte[]?[] weather=new byte[Count][],light=new byte[Count][];
         private readonly CancellationTokenSource cancellation=new();
+        private readonly ManualResetEventSlim idle=new(true);
         private readonly Task worker;
         private long bytes;
         private int disposed;
@@ -20,13 +21,15 @@ namespace LP_PopovD_App
         internal LoginEffectsCache(Size size,bool registration)
         {
             Size=size;Registration=registration;
-            worker=Task.Run(Build);
+            worker=Task.Factory.StartNew(Build,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
         }
         private void Build()
         {
             try
             {
+                Thread.CurrentThread.Priority=ThreadPriority.BelowNormal;
                 var token=cancellation.Token;
+                token.ThrowIfCancellationRequested();
                 Bitmap initial=new(Size.Width,Size.Height,PixelFormat.Format32bppPArgb);
                 Bitmap clean=new(Size.Width,Size.Height,PixelFormat.Format32bppPArgb);
                 LoginSuccessDrawing? effect=null;
@@ -40,8 +43,11 @@ namespace LP_PopovD_App
                     byte[] snow=new byte[checked(low.Width*low.Height*4)];
                     byte[] alpha=new byte[checked(Size.Width*Size.Height)];
                     byte[] compressed=new byte[BrotliEncoder.GetMaxCompressedLength(Math.Max(snow.Length,alpha.Length))];
-                    for(int i=1;i<130;i++)
+                    // Prioritize the expensive light phase, then the rest.
+                    var order=Enumerable.Range(52,60).Concat(Enumerable.Range(1,51)).Concat(Enumerable.Range(112,18));
+                    foreach(int i in order)
                     {
+                        idle.Wait(token);
                         token.ThrowIfCancellationRequested();
                         if(bytes>=Limit)break;
                         float ms=i*1000f/60;
@@ -77,12 +83,14 @@ namespace LP_PopovD_App
         }
         internal bool TryWeather(int index,byte[] target)=>TryRead(weather,index,target);
         internal bool TryLight(int index,byte[] target)=>TryRead(light,index,target);
+        internal void Pause(){if(Volatile.Read(ref disposed)==0)idle.Reset();}
+        internal void Resume(){if(Volatile.Read(ref disposed)==0)idle.Set();}
         public void Dispose()
         {
             if(Interlocked.Exchange(ref disposed,1)!=0)return;
             cancellation.Cancel();
-            // The live renderer can keep reading immutable published entries.
-            _=worker.ContinueWith(_=>cancellation.Dispose(),TaskScheduler.Default);
+            // Published immutable entries remain readable by the current player.
+            _=worker.ContinueWith(_=>{idle.Dispose();cancellation.Dispose();},TaskScheduler.Default);
         }
     }
 }

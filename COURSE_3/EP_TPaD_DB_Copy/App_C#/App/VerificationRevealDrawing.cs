@@ -89,7 +89,10 @@ namespace LP_PopovD_App
             try
             {
                 g.CompositingMode = CompositingMode.SourceCopy;
-                g.DrawImageUnscaled(background,0,0);
+                g.InterpolationMode=InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode=PixelOffsetMode.None;
+                g.DrawImage(background,new Rectangle(Point.Empty,background.Size),0,0,background.Width,background.Height,GraphicsUnit.Pixel);
+                g.PixelOffsetMode=PixelOffsetMode.Default;
                 g.CompositingMode = CompositingMode.SourceOver;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBilinear;

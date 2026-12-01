@@ -295,8 +295,10 @@ namespace LP_PopovD_App
                 g.CompositingMode = CompositingMode.SourceCopy;
                 // Статичная ткань остаётся в нативном разрешении, а динамика — в лёгком буфере.
                 Bitmap background = milliseconds <= 0 ? before : clean;
-                // The scene and destination are already the same size, with 96-DPI backing surfaces.
-                g.DrawImageUnscaled(background,0,0);
+                // Explicit pixel rectangles also preserve size at non-96 DPI.
+                g.InterpolationMode=InterpolationMode.NearestNeighbor;
+                g.PixelOffsetMode=PixelOffsetMode.None;
+                g.DrawImage(background,new Rectangle(Point.Empty,displaySize),0,0,background.Width,background.Height,GraphicsUnit.Pixel);
                 if (milliseconds <= 0) return;
                 overlayGraphics.CompositingMode = CompositingMode.SourceCopy;
                 overlayGraphics.Clear(Color.Transparent);
@@ -304,6 +306,7 @@ namespace LP_PopovD_App
                 DrawCore(overlayGraphics, milliseconds);
                 g.CompositingMode = CompositingMode.SourceOver;
                 g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                g.PixelOffsetMode=PixelOffsetMode.Default;
                 g.DrawImage(overlayBuffer, new Rectangle(Point.Empty, displaySize),
                     0, 0, size.Width, size.Height, GraphicsUnit.Pixel);
                 // Высокочёткие буквы и оптические лучи рисуются в нативном
@@ -329,7 +332,7 @@ namespace LP_PopovD_App
                         weatherBitmap.SetResolution(96,96);
                     }
                     LoginFramePixels.Write(weatherBitmap,weatherPixels);
-                    g.DrawImageUnscaled(weatherBitmap,0,0);
+                    g.DrawImage(weatherBitmap,new Rectangle(Point.Empty,size),0,0,size.Width,size.Height,GraphicsUnit.Pixel);
                     return;
                 }
             }
