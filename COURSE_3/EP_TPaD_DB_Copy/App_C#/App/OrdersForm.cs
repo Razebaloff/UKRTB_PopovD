@@ -196,26 +196,56 @@ namespace LP_PopovD_App
             string verb=action switch {"delete"=>"Безвозвратно удалить отменённый заказ","cancel"=>"Отменить заказ","confirm"=>"Подтвердить заказ","receive"=>"Подтвердить получение услуги",_=>throw new InvalidOperationException("Операция недоступна.")};
             if(MessageBox.Show(this,$"{verb}?\n{x.Date:dd.MM.yyyy} · {TrainingSchedule.Slots[x.Slot].Label} · {Zones(x.Zones)}\nID: {x.Id}","Подтверждение",MessageBoxButtons.YesNo,action=="delete"?MessageBoxIcon.Warning:MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             db.Change(login,x.Id,action);Reload();
+            string success=action switch {"delete"=>"Заказ удалён.","cancel"=>"Заказ отменён.","confirm"=>"Заказ подтверждён.","receive"=>"Получение услуги подтверждено.",_=>"Операция выполнена."};
+            MessageBox.Show(this,success,"Заказ",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
         private void Edit()
         {
             var x=RefreshSelected();
             if(initialRole=="manager" || (OwnOnly&&(x.Owner!=actor.Id||x.Status!="Новый")))throw new InvalidOperationException("Изменять можно только свой новый заказ.");
-            using var d=new Form{Text="Изменение заказа",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(520,360),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,BackColor=BackColor,ForeColor=ForeColor};
-            var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(12)};
+            using var d=new Form{Text="Изменение заказа",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(550,420),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,BackColor=BackColor,ForeColor=ForeColor};
+            var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(12)};
             panel.Controls.Add(new Label{Text="ID заказа (не изменяется)",AutoSize=true});
             panel.Controls.Add(new TextBox{Width=470,Text=x.Id.ToString(),ReadOnly=true});
             panel.Controls.Add(new Label{Text=$"{x.Date:dd.MM.yyyy} · {TrainingSchedule.Slots[x.Slot].Label} · {Zones(x.Zones)} · {x.Status}",AutoSize=true});
             var tenant=new TextBox{Width=470,MaxLength=80,Text=x.Tenant};
-            var price=new NumericUpDown{Width=180,DecimalPlaces=2,Maximum=9999999999.99m,Value=x.Price/(x.Zones==3?2:1)};
+            // Текстовое поле сохраняет введённое значение: отрицательная цена не заменяется нулём.
+            string initialPrice=(x.Price/(x.Zones==3?2:1)).ToString("0.##",CultureInfo.GetCultureInfo("ru-RU"));
+            var price=new TextBox{Width=180,MaxLength=32,Text=initialPrice,AccessibleName="Цена за одну зону"};
+            decimal? newPrice=null;
+            var errorLabel=new Label{AutoSize=false,Width=470,Height=48,ForeColor=Color.FromArgb(255,182,175)};
+            using var errors=new ErrorProvider{ContainerControl=d,BlinkStyle=ErrorBlinkStyle.NeverBlink};
             panel.Controls.Add(new Label{Text="Арендатор / команда",AutoSize=true});panel.Controls.Add(tenant);
             if(actor.Role=="administrator"){panel.Controls.Add(new Label{Text="Цена за одну зону (₽)",AutoSize=true});panel.Controls.Add(price);}
             var save=new Button{Text="Сохранить",AutoSize=true};
             var cancel=new Button{Text="Отмена",AutoSize=true,DialogResult=DialogResult.Cancel};
-            save.Click+=(_,_)=>{if(string.IsNullOrWhiteSpace(tenant.Text)){MessageBox.Show(d,"Укажите арендатора.");tenant.Focus();return;}d.DialogResult=DialogResult.OK;};
+            panel.Controls.Add(errorLabel);
+            tenant.TextChanged+=(_,_)=>{errors.SetError(tenant,"");errorLabel.Text="";};
+            price.TextChanged+=(_,_)=>{errors.SetError(price,"");errorLabel.Text="";};
+            save.Click+=(_,_)=>{
+                errors.Clear();errorLabel.Text="";
+                if(string.IsNullOrWhiteSpace(tenant.Text)||tenant.Text.Any(char.IsControl))
+                {errorLabel.Text="Укажите арендатора (1–80 символов).";errors.SetError(tenant,errorLabel.Text);tenant.Focus();return;}
+                newPrice=null;
+                if(initialRole=="administrator"&&price.Text.Trim()!=initialPrice)
+                {
+                    if(!OrderPriceInput.TryParse(price.Text,out decimal parsed,out string error))
+                    {errorLabel.Text=error;errors.SetError(price,error);price.Focus();return;}
+                    newPrice=parsed;
+                }
+                else if(initialRole=="administrator"&&!OrderPriceInput.TryParse(price.Text,out _,out string error))
+                {errorLabel.Text=error;errors.SetError(price,error);price.Focus();return;}
+                try
+                {
+                    db.Change(login,x.Id,"edit",tenant.Text.Trim(),newPrice);
+                    d.DialogResult=DialogResult.OK;
+                }
+                catch(Exception error){errorLabel.Text=HockeyRepository.Error(error);}
+            };
             var buttons=new FlowLayoutPanel{AutoSize=true};buttons.Controls.Add(save);buttons.Controls.Add(cancel);panel.Controls.Add(buttons);d.AcceptButton=save;d.CancelButton=cancel;d.Controls.Add(panel);
             if(d.ShowDialog(this)!=DialogResult.OK)return;
-            db.Change(login,x.Id,"edit",tenant.Text.Trim(),initialRole=="administrator"?price.Value:null);Reload();
+            Reload();
+            MessageBox.Show(this,"Изменения заказа сохранены.","Заказ",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
         private void Export(bool pdf)
         {

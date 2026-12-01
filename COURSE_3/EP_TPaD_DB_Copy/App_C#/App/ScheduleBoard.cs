@@ -411,7 +411,7 @@ namespace LP_PopovD_App
                 catch(Exception error){message=HockeyRepository.Error(error);}
                 Reload(); SelectionChanged(); return;
             }
-            if (!Available(selectedZones)) return;
+            if (!Available(selectedZones)) {message="Выбранное время или зона недоступны. Выберите свободный будущий сеанс.";Invalidate();return;}
             try
             {
                 var actor=bookings.Actor(Login);

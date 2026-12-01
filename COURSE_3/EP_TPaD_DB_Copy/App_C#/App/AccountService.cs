@@ -216,11 +216,19 @@ namespace LP_PopovD_App
             using MailKit.Net.Smtp.SmtpClient smtp = new();
             smtp.Timeout = 15_000;
             // Никакого нешифрованного SMTP или обхода проверки сертификата.
-            await smtp.ConnectAsync(host, port,
-                port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls);
-            await smtp.AuthenticateAsync(user, secret);
-            await smtp.SendAsync(message);
-            await smtp.DisconnectAsync(true);
+            try
+            {
+                await smtp.ConnectAsync(host, port,
+                    port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls);
+                await smtp.AuthenticateAsync(user, secret);
+                await smtp.SendAsync(message);
+                await smtp.DisconnectAsync(true);
+            }
+            catch(OperationCanceledException){throw;}
+            catch(Exception error)
+            {
+                throw new InvalidOperationException("Не удалось отправить код на электронную почту. Проверьте адрес и повторите попытку; при повторении обратитесь к системному администратору.",error);
+            }
         }
     }
 

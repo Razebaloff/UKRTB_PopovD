@@ -1023,7 +1023,7 @@ namespace LP_PopovD_App
             catch (OperationCanceledException) { }
             catch (InvalidOperationException error)
             {
-                authStatus = error.Message;
+                authStatus = HockeyRepository.Error(error);
                 bool expiredOrLocked = registration
                     ? !accounts.RegistrationCodeRequested
                     : loginFlow.CodeRequested && !accounts.LoginCodeRequested;
@@ -1059,7 +1059,7 @@ namespace LP_PopovD_App
                 Debug.WriteLine("Account operation failed: " + error.GetType().Name);
                 authStatus = registrationStored
                     ? "Учётная запись создана. Открываем меню без анимации."
-                    : "Не удалось обратиться к базе данных.";
+                    : HockeyRepository.Error(error);
                 ShowScreenControls();
                 Invalidate(true);
             }

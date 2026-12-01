@@ -20,6 +20,7 @@
     <Compile Include="../App/HockeyRepository.cs" />
     <Compile Include="../App/OrdersForm.cs" />
     <Compile Include="../App/OrderQuery.cs" />
+    <Compile Include="../App/OrderPriceInput.cs" />
     <Compile Include="../App/UserProfileForm.cs" />
     <Compile Include="../App/RolesForm.cs" />
     <Compile Include="../App/OrderExcel.cs" />
