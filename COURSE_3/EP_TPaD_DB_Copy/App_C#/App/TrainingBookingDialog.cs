@@ -13,6 +13,7 @@ namespace LP_PopovD_App
 
         internal TrainingBookingDialog(DateTime date, TrainingSlot slot, int zones, string suggestedTenant, decimal? quote = null)
         {
+            if(zones is <1 or >3 || !TrainingSchedule.Slots.Contains(slot))throw new InvalidOperationException("Выберите допустимые время и зоны.");
             Text = "Бронирование зон";
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(520, 340);
@@ -51,6 +52,7 @@ namespace LP_PopovD_App
                 {
                     tenant.Focus();
                     tenant.PlaceholderText = "Укажите арендатора";
+                    MessageBox.Show(this,"Укажите арендатора или название команды.","Бронирование",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                     return;
                 }
                 DialogResult = DialogResult.OK;

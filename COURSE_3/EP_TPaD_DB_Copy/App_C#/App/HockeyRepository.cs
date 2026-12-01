@@ -86,6 +86,8 @@ namespace LP_PopovD_App
         {
             var actor=Actor(login);
             if(actor.Role!="user")throw new InvalidOperationException("Бронирование доступно только пользователю.");
+            if(slot<0||slot>=TrainingSchedule.Slots.Count||zones is <1 or >3||string.IsNullOrWhiteSpace(tenant)||tenant.Trim().Length>80)
+                throw new InvalidOperationException("Проверьте время, зоны и арендатора.");
             using var c=Open();
             using var q=Cmd(c,"SELECT public.hockey_create_booking(@id,@a,@d,@s,@z,@t)",("id",Guid.NewGuid()),("a",actor.Id),("d",DateOnly.FromDateTime(date)),("s",slot),("z",zones),("t",tenant));
             q.ExecuteNonQuery();

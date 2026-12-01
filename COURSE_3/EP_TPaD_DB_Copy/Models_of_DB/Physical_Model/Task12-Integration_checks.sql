@@ -19,6 +19,11 @@ BEGIN
  PERFORM public.hockey_save_profile(m,'Тест','Менеджер','');
  PERFORM public.hockey_save_profile(a,'Тест','Администратор','');
  PERFORM public.hockey_create_booking(b,u,d,0,1,'Тестовая команда');
+ PERFORM public.hockey_change_booking(u,b,'edit','Изменено владельцем');
+ IF NOT EXISTS(SELECT 1 FROM public.hockey_order_report WHERE id_booking=b AND tenant='Изменено владельцем' AND status='Новый') THEN RAISE EXCEPTION 'CRUD: изменение владельцем не сохранено'; END IF;
+ rejected:=false;
+ BEGIN PERFORM public.hockey_change_booking(u,b,'delete'); EXCEPTION WHEN raise_exception THEN rejected:=true; END;
+ IF NOT rejected THEN RAISE EXCEPTION 'CRUD: пользователь удалил заказ'; END IF;
  rejected:=false;
  BEGIN PERFORM public.hockey_create_booking(b2,u2,d,0,3,'Конфликт'); EXCEPTION WHEN raise_exception OR unique_violation THEN rejected:=true; END;
  IF NOT rejected OR EXISTS(SELECT 1 FROM public.hockey_booking WHERE id_booking=b2) THEN RAISE EXCEPTION 'Нарушена атомарность'; END IF;
@@ -39,6 +44,12 @@ BEGIN
  BEGIN PERFORM public.hockey_create_booking(gen_random_uuid(),m,d,1,1,'Запрещено'); EXCEPTION WHEN raise_exception THEN rejected:=true; END;
  IF NOT rejected THEN RAISE EXCEPTION 'Менеджер создал клиентскую бронь'; END IF;
  PERFORM public.hockey_change_booking(m,b,'confirm');
+ rejected:=false;
+ BEGIN PERFORM public.hockey_change_booking(u,b,'edit','Запрещено'); EXCEPTION WHEN raise_exception THEN rejected:=true; END;
+ IF NOT rejected THEN RAISE EXCEPTION 'CRUD: пользователь изменил подтверждённый заказ'; END IF;
+ rejected:=false;
+ BEGIN PERFORM public.hockey_change_booking(a,b,'delete'); EXCEPTION WHEN raise_exception THEN rejected:=true; END;
+ IF NOT rejected THEN RAISE EXCEPTION 'CRUD: администратор удалил активный заказ'; END IF;
  PERFORM public.hockey_change_booking(a,b,'edit','Изменённая команда',1234.50);
  IF NOT EXISTS(SELECT 1 FROM public.hockey_order_report WHERE id_booking=b AND price=1234.50 AND status='Подтверждён' AND tenant='Изменённая команда') THEN RAISE EXCEPTION 'Отчёт не отражает изменения'; END IF;
  rejected:=false;
