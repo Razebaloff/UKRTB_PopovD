@@ -53,6 +53,19 @@ Check("Wave previews are cached, deterministic, and grouped", () =>
     Require(plan.SequenceEqual(new Battle(Arena(waves: 5)).PlanWave(3)), "nondeterministic wave");
 });
 
+Check("Specialization mastery costs gold, increases effects and caps ranks", () =>
+{
+    var b = new Battle(Arena());
+    Require(b.Build(0, TowerKind.Ranger), "build");
+    var t = b.Towers[0];
+    Require(!b.ImproveMastery(t), "unlocked prematurely");
+    Require(b.Upgrade(t) && b.Upgrade(t) && b.Upgrade(t, 1), "specialization");
+    float damage = t.Damage, range = t.Range;
+    int gold = b.Gold, cost = t.MasteryCost;
+    Require(b.ImproveMastery(t) && b.Gold == gold - cost, "mastery charge");
+    Require(t.Damage > damage && t.Range > range, "mastery effect");
+    Require(b.ImproveMastery(t) && !b.ImproveMastery(t), "mastery limit");
+});
 Check("All 12 maps have valid roads and usable plots", () =>
 {
     Require(Content.Levels.Length == 12, "campaign size");
