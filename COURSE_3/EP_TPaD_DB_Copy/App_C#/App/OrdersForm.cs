@@ -25,7 +25,7 @@ namespace LP_PopovD_App
         private readonly ComboBox[] sortFields=Enumerable.Range(0,3).Select(_=>new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=118}).ToArray();
         private readonly CheckBox[] descending=Enumerable.Range(0,3).Select(_=>new CheckBox{Text="Убыв.",AutoSize=true}).ToArray();
         private readonly Label filterHint=new(){AutoSize=true,ForeColor=Color.FromArgb(176,214,235)};
-        private bool updatingFilters;
+        private bool updatingFilters,updatingGrid;
         private readonly DateTimePicker from=new(){Format=DateTimePickerFormat.Short,ShowCheckBox=true,Checked=false,Width=120};
         private readonly DateTimePicker to=new(){Format=DateTimePickerFormat.Short,ShowCheckBox=true,Checked=false,Width=120};
         private readonly Label summary=new(){AutoSize=true,ForeColor=Color.White};
@@ -101,12 +101,14 @@ namespace LP_PopovD_App
         }
         private void Reload()
         {
-            actor=db.Actor(login);
+            var snapshot=db.OrderSnapshot(login,ownOnly:OwnOnly);
+            actor=snapshot.Actor;
             if(actor.Role!=initialRole){orders=Array.Empty<HockeyOrder>();visible.Clear();grid.Rows.Clear();Close();throw new InvalidOperationException("Роль изменилась. Войдите заново.");}
-            orders=db.Orders(login, ownOnly: OwnOnly);Filter();
+            orders=snapshot.Orders;Filter();
         }
         private void UpdateActions()
         {
+            if(updatingGrid)return;
             HockeyOrder? x=grid.CurrentRow is {Index:>=0} row && row.Index<visible.Count?visible[row.Index]:null;
             DateTime now=TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow,"Ekaterinburg Standard Time");
             bool allowed=x!=null&&(!OwnOnly||x.Owner==actor.Id);
@@ -145,8 +147,18 @@ namespace LP_PopovD_App
             filterHint.Text=filter.Error??"Поиск по нескольким полям: слова могут находиться в разных столбцах.";
             visible=OrderQuery.Apply(orders,filter,keys,OwnOnly?actor.Id:null);
             Guid? selected=grid.CurrentRow?.Cells[0].Value is Guid id?id:null;
-            grid.Rows.Clear();
-            foreach(var x in visible)grid.Rows.Add(x.Id,x.Date.ToString("dd.MM.yyyy"),TrainingSchedule.Slots[x.Slot].Label,Zones(x.Zones),x.Tenant,x.Status,x.Price.ToString("N2"),x.Login);
+            updatingGrid=true;
+            grid.SuspendLayout();
+            try
+            {
+                grid.Rows.Clear();
+                if(visible.Count>0)grid.Rows.AddRange(visible.Select(x=>{
+                    var row=new DataGridViewRow();
+                    row.CreateCells(grid,x.Id,x.Date.ToString("dd.MM.yyyy"),TrainingSchedule.Slots[x.Slot].Label,Zones(x.Zones),x.Tenant,x.Status,x.Price.ToString("N2"),x.Login);
+                    return row;
+                }).ToArray());
+            }
+            finally{grid.ResumeLayout();updatingGrid=false;}
             if(selected.HasValue)
             {
                 int index=visible.FindIndex(x=>x.Id==selected.Value);

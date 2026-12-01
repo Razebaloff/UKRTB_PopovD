@@ -9,7 +9,7 @@ namespace LP_PopovD_App
         internal const int DurationMilliseconds = 2600;
         internal const float ContactSeconds = 1.86f;
         private readonly Size size, displaySize;
-        private readonly Bitmap before, clean, reducedBefore, reducedClean, overlayBuffer, letters, glow, printed;
+        private readonly Bitmap before, clean, reducedBefore, overlayBuffer, letters, glow, printed;
         private readonly Graphics overlayGraphics;
         private readonly List<PanelDissolve> panels = new();
         private readonly SnowSeed[] dust = SnowDrawing.Seeds(380, 81230);
@@ -38,7 +38,6 @@ namespace LP_PopovD_App
             this.before = before;
             this.clean = clean;
             reducedBefore = Reduced(before, this.size);
-            reducedClean = Reduced(clean, this.size);
             overlayBuffer = new Bitmap(this.size.Width, this.size.Height, PixelFormat.Format32bppPArgb);
             overlayBuffer.SetResolution(96, 96);
             overlayGraphics = Graphics.FromImage(overlayBuffer);
@@ -286,8 +285,7 @@ namespace LP_PopovD_App
                 g.CompositingMode = CompositingMode.SourceCopy;
                 // Статичная ткань остаётся в нативном разрешении, а динамика — в лёгком буфере.
                 Bitmap background = milliseconds <= 0 ? before : clean;
-                g.DrawImage(background, new Rectangle(Point.Empty, displaySize), 0, 0,
-                    background.Width, background.Height, GraphicsUnit.Pixel);
+                g.DrawImageUnscaled(background, Point.Empty);
                 if (milliseconds <= 0) return;
                 overlayGraphics.CompositingMode = CompositingMode.SourceCopy;
                 overlayGraphics.Clear(Color.Transparent);
@@ -697,10 +695,65 @@ namespace LP_PopovD_App
         {
             light.Dispose();
             overlayGraphics.Dispose(); overlayBuffer.Dispose();
-            reducedBefore.Dispose(); reducedClean.Dispose();
+            reducedBefore.Dispose();
             before.Dispose(); clean.Dispose(); letters.Dispose(); glow.Dispose(); printed.Dispose();
             foreach (PanelDissolve panel in panels) panel.Dispose();
             panels.Clear();
         }
+    }
+}
+
+namespace LP_PopovD_App
+{
+    // Один производитель кадров, два буфера. GDI+ не обращается к одному Bitmap
+    // одновременно из UI и рабочего потока; промежуточные устаревшие кадры не ставятся в очередь.
+    internal sealed class LoginSuccessFrames : IDisposable
+    {
+        private readonly object gate=new();
+        private readonly LoginSuccessDrawing drawing;
+        private Bitmap front,back;
+        private bool rendering,disposed,released,failed;
+        private float displayed;
+        internal LoginSuccessFrames(LoginSuccessDrawing drawing,Size size)
+        {
+            this.drawing=drawing;
+            front=drawing.Render(0);
+            try {back=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);back.SetResolution(96,96);}
+            catch{front.Dispose();throw;}
+        }
+        internal bool Finished{get{lock(gate)return failed||displayed>=LoginSuccessDrawing.DurationMilliseconds;}}
+        internal void Request(float milliseconds)
+        {
+            lock(gate)
+            {
+                if(disposed||failed||rendering||milliseconds<=displayed)return;
+                rendering=true;
+                _=Task.Run(()=>RenderFrame(milliseconds));
+            }
+        }
+        private void RenderFrame(float milliseconds)
+        {
+            bool ok=false;
+            try
+            {
+                using(Graphics g=Graphics.FromImage(back))drawing.Draw(g,milliseconds);
+                ok=true;
+            }
+            catch(Exception e){System.Diagnostics.Debug.WriteLine("Login frame: "+e.GetType().Name);}
+            finally
+            {
+                lock(gate)
+                {
+                    rendering=false;
+                    if(disposed)Release();
+                    else if(ok){(front,back)=(back,front);displayed=milliseconds;}
+                    else failed=true;
+                }
+            }
+        }
+        internal void Draw(Graphics g){lock(gate){if(!disposed)g.DrawImageUnscaled(front,Point.Empty);}}
+        internal Bitmap? Snapshot(){lock(gate){return disposed||failed?null:front.Clone(new Rectangle(Point.Empty,front.Size),PixelFormat.Format32bppPArgb);}}
+        private void Release(){if(released)return;released=true;front.Dispose();back.Dispose();drawing.Dispose();}
+        public void Dispose(){lock(gate){if(disposed)return;disposed=true;if(!rendering)Release();}}
     }
 }

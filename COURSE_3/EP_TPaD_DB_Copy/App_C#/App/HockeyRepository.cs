@@ -23,6 +23,10 @@ namespace LP_PopovD_App
         {
             if(string.IsNullOrWhiteSpace(login)) throw new InvalidOperationException("Войдите в систему.");
             using var c=Open();
+            return Actor(c,login);
+        }
+        private static HockeyActor Actor(NpgsqlConnection c,string login)
+        {
             using var q=Cmd(c,"SELECT a.id_account,a.login,a.role,coalesce(h.last_name,''),coalesce(h.name,''),coalesce(h.middle_name,''),a.email FROM public.hockey_account a LEFT JOIN public.human h USING(id_human) WHERE lower(a.login)=lower(@login)",("login",login));
             using var r=q.ExecuteReader();
             if(!r.Read()) throw new InvalidOperationException("Учётная запись не найдена.");
@@ -44,8 +48,8 @@ namespace LP_PopovD_App
         }
         internal IReadOnlyList<TrainingBooking> Schedule(DateTime monday,string? login)
         {
-            long actor=string.IsNullOrWhiteSpace(login)?0:Actor(login).Id;
             using var c=Open();
+            long actor=string.IsNullOrWhiteSpace(login)?0:Actor(c,login).Id;
             using var q=Cmd(c, """
                 SELECT b.id_booking,b.booking_date,b.slot,sum(z.zone)::int,
                        CASE WHEN b.id_account=@actor THEN b.tenant ELSE 'Занято' END,b.created_utc,b.id_account=@actor
@@ -103,17 +107,21 @@ namespace LP_PopovD_App
         }
         internal IReadOnlyList<HockeyOrder> Orders(string login, bool ownOnly=false)
         {
-            var actor=Actor(login);
+            return OrderSnapshot(login,ownOnly).Orders;
+        }
+        internal (HockeyActor Actor,IReadOnlyList<HockeyOrder> Orders) OrderSnapshot(string login,bool ownOnly=false)
+        {
             using var c=Open();
-            using var q=Cmd(c, """
-                SELECT id_booking,booking_date,slot,zones,tenant,status,price,login,id_account
-                FROM public.hockey_order_report WHERE (@staff OR id_account=@a)
-                ORDER BY booking_date,slot,id_booking
-                """,("staff",!ownOnly && (actor.Role is "manager" or "administrator")),("a",actor.Id));
+            var actor=Actor(c,login);
+            // Фильтр владельца применяется до агрегации; отдельные статические запросы вместо OR.
+            const string select="SELECT id_booking,booking_date,slot,zones,tenant,status,price,login,id_account FROM public.hockey_order_report";
+            const string order=" ORDER BY booking_date,slot,id_booking";
+            bool staff=!ownOnly && (actor.Role is "manager" or "administrator");
+            using var q=staff?Cmd(c,select+order):Cmd(c,select+" WHERE id_account=@a"+order,("a",actor.Id));
             using var r=q.ExecuteReader();
             var rows=new List<HockeyOrder>();
             while(r.Read()) rows.Add(new(r.GetGuid(0),r.GetFieldValue<DateOnly>(1).ToDateTime(TimeOnly.MinValue),r.GetInt32(2),r.GetInt32(3),r.GetString(4),r.GetString(5),r.GetDecimal(6),r.GetString(7),r.GetInt64(8)));
-            return rows;
+            return (actor,rows);
         }
         internal void Change(string login,Guid id,string action,string? tenant=null,decimal? price=null)
         {

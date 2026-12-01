@@ -126,7 +126,7 @@ namespace LP_PopovD_App
             byte[] storedHash = (byte[])row.GetValue(2);
             int work = row.GetInt32(3);
             if (work < 100_000 || work > 2_000_000 || storedHash.Length != 32) return null;
-            byte[] calculated = Rfc2898DeriveBytes.Pbkdf2(password, salt, work, HashAlgorithmName.SHA256, 32);
+            byte[] calculated = await Task.Run(()=>Rfc2898DeriveBytes.Pbkdf2(password, salt, work, HashAlgorithmName.SHA256, 32));
             try
             {
                 return CryptographicOperations.FixedTimeEquals(calculated, storedHash) ? email : null;

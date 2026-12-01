@@ -31,6 +31,13 @@ namespace LP_PopovD_App
         internal event Action<Graphics>? OverlayPaint;
         private bool contentDirty = true, bookingEnabled;
         private long lastMinute = CentreNow.Ticks / TimeSpan.TicksPerMinute;
+        private long requestVersion;
+        private bool bookingBusy;
+        private Task? pendingReload;
+        private DateTime requestedWeek,loadedWeek;
+        private string? requestedLogin,loadedLogin;
+        private bool hasLoaded;
+        private readonly Dictionary<(DateTime,int,int),TrainingBooking> occupancy=new();
         internal void RefreshTime()
         {
             long minute = CentreNow.Ticks / TimeSpan.TicksPerMinute;
@@ -67,19 +74,42 @@ namespace LP_PopovD_App
             AccessibleRole = AccessibleRole.Client;
         }
 
-        internal void Reload()
+        internal void Reload()=>_=ReloadAsync();
+        internal Task ReloadAsync()
+        {
+            DateTime week=monday;string? session=Login;
+            if(pendingReload is {IsCompleted:false} && requestedWeek==week&&requestedLogin==session)return pendingReload;
+            requestedWeek=week;requestedLogin=session;
+            long version=++requestVersion;
+            if(!hasLoaded||loadedWeek!=week||loadedLogin!=session)
+            {
+                rows=Array.Empty<TrainingBooking>();occupancy.Clear();
+                dataError="Загрузка расписания…";ContentChanged();
+            }
+            return pendingReload=LoadAsync(week,session,version);
+        }
+        private async Task LoadAsync(DateTime week,string? session,long version)
         {
             try
             {
-                IReadOnlyList<TrainingBooking> next = bookings.Schedule(monday, Login);
-                bool changed = dataError.Length > 0 || !rows.SequenceEqual(next);
-                rows = next; dataError = "";
-                if (changed) ContentChanged();
-                return;
+                var next=await Task.Run(()=>bookings.Schedule(week,session));
+                if(IsDisposed||Disposing||version!=requestVersion||week!=monday||session!=Login)return;
+                bool changed=dataError.Length>0||!rows.SequenceEqual(next);
+                rows=next;dataError="";loadedWeek=week;loadedLogin=session;hasLoaded=true;
+                if(changed)
+                {
+                    occupancy.Clear();
+                    foreach(var row in rows)for(int z=1;z<=2;z++)if((row.Zones&z)!=0)
+                        occupancy.TryAdd((row.Date,row.Slot,z),row);
+                    ContentChanged();
+                }
             }
-            catch (Exception error)
-            { rows = Array.Empty<TrainingBooking>(); dataError = HockeyRepository.Error(error); }
-            ContentChanged();
+            catch(Exception error)
+            {
+                if(IsDisposed||Disposing||version!=requestVersion||week!=monday||session!=Login)return;
+                rows=Array.Empty<TrainingBooking>();occupancy.Clear();hasLoaded=false;
+                dataError=HockeyRepository.Error(error);ContentChanged();
+            }
         }
 
         protected override void OnVisibleChanged(EventArgs e)
@@ -124,11 +154,11 @@ namespace LP_PopovD_App
         }
 
         private TrainingBooking? At(DateTime date, int slot, int zone) =>
-            dataError.Length > 0 ? null : rows.FirstOrDefault(row => row.Date == date.Date && row.Slot == slot && (row.Zones & zone) != 0);
+            dataError.Length > 0 ? null : occupancy.GetValueOrDefault((date.Date,slot,zone));
         private bool Started(DateTime date, int slot) =>
             date.Date.Add(TrainingSchedule.Slots[slot].Start.ToTimeSpan()) <= CentreNow;
         private bool Available(int zones) => bookingEnabled && dataError.Length == 0 && !Started(SelectedDate, selectedSlot) &&
-            !rows.Any(row => row.Date == SelectedDate && row.Slot == selectedSlot && (row.Zones & zones) != 0);
+            ((zones&1)==0||At(SelectedDate,selectedSlot,1)==null)&&((zones&2)==0||At(SelectedDate,selectedSlot,2)==null);
         private TrainingBooking? SelectedBooking
         {
             get
@@ -399,12 +429,15 @@ namespace LP_PopovD_App
             return true;
         }
 
-        private void ActivateBooking()
+        private async void ActivateBooking()
         {
-            // Запрет относится и к мыши, и к Enter, и к отмене существующей брони.
-            if (!bookingEnabled) return;
-            Reload(); // Повторно читаем перед выбором, а запись проверяет конфликт под блокировкой.
-            if (Login == null || dataError.Length > 0) return;
+            if(!bookingEnabled||bookingBusy||Login==null)return;
+            bookingBusy=true;
+            string session=Login;DateTime date=SelectedDate;int slot=selectedSlot,zones=selectedZones;
+            try
+            {
+            await ReloadAsync();
+            if(IsDisposed||Disposing||!bookingEnabled||Login!=session||date!=SelectedDate||slot!=selectedSlot||zones!=selectedZones||dataError.Length>0)return;
             if (SelectedOwnBooking is { } own)
             {
                 try { using var orders=new OrdersForm(Login, selectedOrder:own.Id); orders.ShowDialog(FindForm()); }
@@ -414,7 +447,8 @@ namespace LP_PopovD_App
             if (!Available(selectedZones)) {message="Выбранное время или зона недоступны. Выберите свободный будущий сеанс.";Invalidate();return;}
             try
             {
-                var actor=bookings.Actor(Login);
+                var actor=await Task.Run(()=>bookings.Actor(session));
+                if(IsDisposed||Disposing||Login!=session||date!=SelectedDate||slot!=selectedSlot||zones!=selectedZones)return;
                 if (actor.Last.Length == 0 || actor.First.Length == 0)
                 {
                     if(actor.Role=="user")
@@ -427,18 +461,25 @@ namespace LP_PopovD_App
                         using var profile=new OrdersForm(Login);
                         profile.ShowDialog(FindForm());
                     }
-                    actor=bookings.Actor(Login);
+                    actor=await Task.Run(()=>bookings.Actor(session));
                     if(actor.Last.Length==0||actor.First.Length==0)return;
                 }
                 string tenant = actor.Role=="user" && (string.IsNullOrWhiteSpace(SuggestedTenant)||SuggestedTenant==Login) ? (actor.Last+" "+actor.First).Trim() : SuggestedTenant;
-                using TrainingBookingDialog dialog = new(SelectedDate, TrainingSchedule.Slots[selectedSlot], selectedZones, tenant, bookings.Quote(selectedZones));
+                decimal quote=await Task.Run(()=>bookings.Quote(zones));
+                if(IsDisposed||Disposing||Login!=session||date!=SelectedDate||slot!=selectedSlot||zones!=selectedZones)return;
+                using TrainingBookingDialog dialog = new(date, TrainingSchedule.Slots[slot], zones, tenant, quote);
                 if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
-                bookings.Book(Login,SelectedDate,selectedSlot,selectedZones,dialog.Tenant);
+                string bookedTenant=dialog.Tenant;
+                await Task.Run(()=>bookings.Book(session,date,slot,zones,bookedTenant));
+                if(IsDisposed||Disposing||Login!=session)return;
                 SuggestedTenant = dialog.Tenant;
                 message = "Заказ создан. Ожидайте подтверждения менеджером.";
             }
             catch (Exception error) { message = HockeyRepository.Error(error); }
-            Reload();
+            await ReloadAsync();
+            }
+            catch(Exception error){if(!IsDisposed&&!Disposing){message=HockeyRepository.Error(error);SelectionChanged();}}
+            finally{bookingBusy=false;}
         }
 
         protected override void OnMouseDown(MouseEventArgs e)

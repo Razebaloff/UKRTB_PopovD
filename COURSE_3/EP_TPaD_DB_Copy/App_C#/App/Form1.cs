@@ -29,7 +29,8 @@ namespace LP_PopovD_App
 #endif
         private readonly HockeyAccountService accounts = new(demoCodeMode: LocalDemoVerification);
         private readonly RememberedLoginStore preferences = new();
-        private LoginSuccessDrawing? loginSuccess;
+        private LoginSuccessFrames? loginSuccess;
+        private bool successPreparing, finishSuccessRequested;
         private VerificationRevealDrawing? verificationReveal;
         private TitleGlowDrawing? titleGlow;
         private bool titleGlowMenu;
@@ -99,9 +100,15 @@ namespace LP_PopovD_App
             successTimer = new System.Windows.Forms.Timer(components!) { Interval = 15 };
             successTimer.Tick += (_, _) =>
             {
-                if (successClock.IsRunning && successClock.ElapsedMilliseconds >= LoginSuccessDrawing.DurationMilliseconds)
-                    CompleteLoginAnimation();
-                else Invalidate();
+                if(loginSuccess==null)return;
+                if(successClock.IsRunning)
+                {
+                    float time=finishSuccessRequested?LoginSuccessDrawing.DurationMilliseconds:
+                        Math.Min(LoginSuccessDrawing.DurationMilliseconds,(float)successClock.Elapsed.TotalMilliseconds);
+                    loginSuccess.Request(time);
+                    if(loginSuccess.Finished){CompleteLoginAnimation();return;}
+                }
+                Invalidate();
             };
             loginInput = new CapsuleInput("Логин", "ВВЕДИТЕ ЛОГИН") { TabIndex = 0 };
             passwordInput = new CapsuleInput("Пароль", "ВВЕДИТЕ ПАРОЛЬ", password: true, maxLength: 128) { TabIndex = 1 };
@@ -166,7 +173,7 @@ namespace LP_PopovD_App
             // Если регистрация уже сохранена в БД, изменение размера
             // окна не должно возвращать пользователя на форму с
             // использованным кодом. Сразу продолжаем в меню.
-            bool registeredDuringAnimation = successFromRegistration && loginSuccess != null;
+            bool registeredDuringAnimation = successFromRegistration && (loginSuccess != null || successPreparing);
             if (registeredDuringAnimation)
             {
                 authenticatedLogin = successLogin;
@@ -266,7 +273,7 @@ namespace LP_PopovD_App
             {
                 bool first = !successClock.IsRunning;
                 if (first) successClock.Restart();
-                loginSuccess.Draw(e.Graphics, first ? 0 : (float)successClock.Elapsed.TotalMilliseconds);
+                loginSuccess.Draw(e.Graphics);
                 return;
             }
             if (stickAnimation.Active && stickBackdrop != null)
@@ -807,7 +814,12 @@ namespace LP_PopovD_App
                 }
                 else registrationProfile = null;
                 if (target == AppScreen.Menu)
-                    authenticatedRole = new HockeyRepository().Actor(authenticatedLogin).Role;
+                {
+                    string? sessionLogin=authenticatedLogin;
+                    var actor=await Task.Run(()=>new HockeyRepository().Actor(sessionLogin));
+                    if(cache!=surfaces||IsDisposed||Disposing)return;
+                    authenticatedRole=actor.Role;
+                }
                 before ??= CaptureScreen();
                 HideScreenControls();
                 ClearValues();
@@ -819,7 +831,8 @@ namespace LP_PopovD_App
                     scheduleReturnScreen = screen;
                     scheduleBoard.Login = screen == AppScreen.Menu ? authenticatedLogin : null;
                     scheduleBoard.BookingEnabled = scheduleBoard.Login != null && IsOrdinaryUser;
-                    scheduleBoard.Reload();
+                    await scheduleBoard.ReloadAsync();
+                    if(cache!=surfaces||IsDisposed||Disposing)return;
                     scheduleBoard.SuggestedTenant = scheduleBoard.Login ?? "";
                 }
                 focusInformationOnReturn = target == AppScreen.Menu && screen == AppScreen.Information;
@@ -973,7 +986,7 @@ namespace LP_PopovD_App
                         await accounts.CompleteRegistrationAsync(codeInput.Value.Trim());
                         registrationStored = true;
                         registrationProfile = null;
-                        StartSuccessAnimation(cleanSurface, registration: true);
+                        await StartSuccessAnimation(cleanSurface, registration: true);
                     }
                 }
                 else if (!loginFlow.CodeRequested)
@@ -1003,7 +1016,9 @@ namespace LP_PopovD_App
                     // Только после проверки пароля и кода разрешаем заполнять служебный профиль.
                     try
                     {
-                        var actor = new HockeyRepository().Actor(loginInput.Value.Trim());
+                        string sessionLogin=loginInput.Value.Trim();
+                        var actor=await Task.Run(()=>new HockeyRepository().Actor(sessionLogin));
+                        if(cache!=surfaces||IsDisposed||Disposing)return;
                         if ((actor.Role is "manager" or "administrator") &&
                             (string.IsNullOrWhiteSpace(actor.Last) || string.IsNullOrWhiteSpace(actor.First)))
                         {
@@ -1017,7 +1032,7 @@ namespace LP_PopovD_App
                         throw new InvalidOperationException(HockeyRepository.Error(error), error);
                     }
                     if (!loginFlow.TryConfirm(codeInput.Value)) return;
-                    StartSuccessAnimation(cleanSurface, registration: false);
+                    await StartSuccessAnimation(cleanSurface, registration: false);
                 }
             }
             catch (OperationCanceledException) { }
@@ -1078,7 +1093,7 @@ namespace LP_PopovD_App
             }
         }
 
-        private void StartSuccessAnimation(Bitmap cleanSurface, bool registration)
+        private async Task StartSuccessAnimation(Bitmap cleanSurface, bool registration)
         {
             // Обе ветки используют одну последовательность LoginSuccessDrawing.
             // Конфигурация регистрации учитывает дополнительное поле почты.
@@ -1104,11 +1119,23 @@ namespace LP_PopovD_App
                     StickFeedbackDrawing.Draw(graphics, ClientSize);
                     DrawTitleGlow(graphics, ClientRectangle);
                 }
-                loginSuccess = new LoginSuccessDrawing(ClientSize, before, clean,
-                    successLogin, registration);
+                Size size=ClientSize;
+                var cache=surfaces;
+                string name=successLogin;
+                successPreparing=true;successFromRegistration=registration;
+                HideScreenControls();
+                var ready=await Task.Run(()=>{
+                    var drawing=new LoginSuccessDrawing(size,before,clean,name,registration);
+                    try{return new LoginSuccessFrames(drawing,size);}
+                    catch{drawing.Dispose();throw;}
+                });
+                if(cache!=surfaces||IsDisposed||Disposing){ready.Dispose();return;}
+                successPreparing=false;
+                loginSuccess=ready;
             }
             catch
             {
+                successPreparing=false;
                 before.Dispose();
                 clean.Dispose();
                 if (!registration) loginFlow.CancelAnimation();
@@ -1118,6 +1145,7 @@ namespace LP_PopovD_App
             successFromRegistration = registration;
             HideScreenControls();
             ActiveControl = null;
+            finishSuccessRequested=false;
             successClock.Reset();
             successTimer.Start();
             Invalidate(true);
@@ -1126,9 +1154,10 @@ namespace LP_PopovD_App
         private void CompleteLoginAnimation()
         {
             if (loginSuccess == null) return;
+            if(!loginSuccess.Finished){finishSuccessRequested=true;loginSuccess.Request(LoginSuccessDrawing.DurationMilliseconds);return;}
             successTimer.Stop(); successClock.Reset();
             Bitmap? final = null;
-            try { final = loginSuccess.Render(LoginSuccessDrawing.DurationMilliseconds); }
+            try { final = loginSuccess.Snapshot(); }
             catch (Exception error)
             {
                 // Не блокируем аутентифицированного пользователя из-за
@@ -1155,6 +1184,7 @@ namespace LP_PopovD_App
             if (successTimer == null) return;
             successTimer.Stop(); successClock.Reset();
             loginSuccess?.Dispose(); loginSuccess = null;
+            successPreparing=false;finishSuccessRequested=false;
             successFromRegistration = false;
             loginFlow.CancelAnimation();
         }
