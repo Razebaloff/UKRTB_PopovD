@@ -280,10 +280,12 @@ namespace LP_PopovD_App
                 measuredPaintFps=lastPaint>firstPaint?(paintCount-1)*1000d/(lastPaint-firstPaint):0,
                 maxPaintGapMs=paintGaps.Count==0?0:paintGaps.Max(),completed=painted==FrameCount-1&&!failed
             };
+            bool writeReport=started;
             _=Task.Run(()=>
             {
                 Array.Clear(baseline);Array.Clear(front);Array.Clear(back);
                 foreach(byte[] frame in cached)if(frame!=null)Array.Clear(frame);
+                if(!writeReport)return;
                 try
                 {
                     string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LP_PopovD_App","diagnostics");
