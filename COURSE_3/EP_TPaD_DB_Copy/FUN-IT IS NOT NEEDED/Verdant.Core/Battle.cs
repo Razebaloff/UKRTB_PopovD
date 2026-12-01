@@ -279,7 +279,7 @@ public sealed class Battle
             a.AttackAnimation = Math.Max(0, a.AttackAnimation - dt);
             a.HitFlash = Math.Max(0, a.HitFlash - dt);
             a.Life -= dt; a.Cooldown -= dt; a.Stun = Math.Max(0, a.Stun - dt);
-            if (a.Stun > 0) { a.TargetId = null; continue; }
+            if (a.Stun > 0) { a.TargetId = null; a.MoveBlend = 0; continue; }
             bool ranged = a.Hero && a.Archetype != 1;
             var target = Enemies.Where(e => e.Alive && (!e.Spec.Flying || ranged) && (ranged || !occupied.Contains(e.Id)) && Vector2.Distance(e.Position, a.Rally) <= (ranged ? a.Range : 60)).MaxBy(e => e.Distance);
             a.TargetId = target?.Id;
@@ -306,6 +306,7 @@ public sealed class Battle
             }
             var movement = a.Position - previous;
             a.WalkPhase = (a.WalkPhase + movement.Length() * .23f) % MathF.Tau;
+            a.MoveBlend = Math.Clamp(a.MoveBlend + (movement.LengthSquared() > .0001f ? dt * 10 : -dt * 10), 0, 1);
             if (Math.Abs(movement.X) > .05f) a.Facing = Math.Sign(movement.X);
         }
     }
@@ -349,6 +350,7 @@ public sealed class Battle
             e.Position = Map.Routes[e.RouteIndex].At(e.Distance);
             var movement = e.Position - previous;
             e.WalkPhase = (e.WalkPhase + movement.Length() * .23f) % MathF.Tau;
+            e.MoveBlend = Math.Clamp(e.MoveBlend + (movement.LengthSquared() > .0001f ? dt * 10 : -dt * 10), 0, 1);
             if (Math.Abs(movement.X) > .05f) e.Facing = Math.Sign(movement.X);
             if (e.Distance >= Map.Routes[e.RouteIndex].Length)
             {
