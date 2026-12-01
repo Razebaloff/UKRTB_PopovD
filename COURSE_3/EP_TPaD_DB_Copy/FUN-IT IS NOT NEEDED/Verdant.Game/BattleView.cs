@@ -7,6 +7,8 @@ namespace Verdant.Game;
 internal sealed partial class GameWindow
 {
     private Bitmap? terrain;
+    private readonly List<(float Y, Tower? Tower, Enemy? Enemy, Ally? Ally)> renderQueue = new(256);
+    private static readonly string[] PriorityNames = ["Первый", "Последний", "Сильнейший", "Ближайший"];
     private void MakeTerrain(Level map)
     {
         terrain?.Dispose(); terrain = new Bitmap(960, 640);
@@ -99,11 +101,21 @@ internal sealed partial class GameWindow
             var p = b.Map.Sites[selectedSite];
             using var pen = new Pen(Art.Gold, 2); g.DrawEllipse(pen, p.X - 31, p.Y - 27, 62, 47);
         }
-        var objects = new List<(float Y, Action Draw)>();
-        foreach (var t in b.Towers) objects.Add((t.Position.Y, () => Art.Tower(g, t.Position, (int)t.Kind, t.Level, t.Branch)));
-        foreach (var enemy in b.Enemies.Where(e => e.Alive)) objects.Add((enemy.Position.Y, () => DrawEnemy(g, enemy.Kind, enemy.Position, enemy.Health, enemy.MaxHealth, enemy.PoisonTime > 0, enemy.SlowTime > 0)));
-        foreach (var ally in b.Allies.Where(a => a.Alive)) objects.Add((ally.Position.Y, () => DrawAlly(g, ally)));
-        foreach (var obj in objects.OrderBy(o => o.Y)) obj.Draw();
+        renderQueue.Clear();
+        foreach (var t in b.Towers) renderQueue.Add((t.Position.Y, t, null, null));
+        foreach (var enemy in b.Enemies) if (enemy.Alive) renderQueue.Add((enemy.Position.Y, null, enemy, null));
+        foreach (var ally in b.Allies) if (ally.Alive) renderQueue.Add((ally.Position.Y, null, null, ally));
+        renderQueue.Sort(static (a, c) => a.Y.CompareTo(c.Y));
+        foreach (var item in renderQueue)
+        {
+            if (item.Tower is { } t)
+            {
+                Art.Tower(g, t.Position, (int)t.Kind, t.Level, t.Branch);
+                if (t.AttackAnimation > 0) CombatArt.TowerFlash(g, t);
+            }
+            else if (item.Enemy is { } e) CombatArt.Enemy(g, e, b.Time);
+            else if (item.Ally is { } a) DrawAlly(g, a);
+        }
         foreach (var fx in b.Effects) DrawEffect(g, fx);
         for (int i = 0; i < 18; i++)
         {
@@ -181,6 +193,8 @@ internal sealed partial class GameWindow
                     Button(g, new(983, 385, 273, 49), tower.Skill == 3 ? "Усиление: 3/3" : $"Усиление {tower.Skill + 1}/3: {tower.SkillCost} ●", () => b.ImproveSkill(tower), tower.Skill < 3 && b.Gold >= tower.SkillCost && !paused, tip: "Ускоряет стрельбу и усиливает эффект специализации; стража быстрее возрождается.", textSize: 13);
                 }
                 if (tower.Kind == TowerKind.Guard) Button(g, new(983, 471, 273, 44), "Указать точку сбора", () => { rallyMode = !rallyMode; spell = -1; heroSelection = 0; }, !paused, rallyMode, "Нажмите на дорогу в пределах радиуса казармы.");
+                if (tower.Kind != TowerKind.Guard)
+                    Button(g, new(983, 471, 273, 44), $"Цель: {PriorityNames[(int)tower.Priority]}", () => b.CycleTargetPriority(tower), !paused && b.State == BattleState.Playing, tip: "Сменить приоритет: первый, последний, сильнейший, ближайший.");
                 Button(g, new(983, 533, 273, 44), $"Продать: +{tower.Refund} ●", () => { b.Sell(tower); selectedSite = -1; }, !paused, tip: "Возврат 70% всех вложений. Бойцы этой башни исчезнут.");
             }
             Button(g, new(983, 599, 273, 39), "Закрыть выбор", () => { selectedSite = -1; rallyMode = false; });
@@ -309,35 +323,52 @@ internal sealed partial class GameWindow
     }
     private void DrawAlly(Graphics g, Ally a)
     {
-        var p = a.Position; float bob = a.TargetId is not null ? MathF.Sin(uiTime * 12) * 1.5f : 0;
-        Color cape = a.Hero ? a.Archetype switch { 0 => Art.Mint, 1 => Art.Gold, _ => Color.FromArgb(175, 162, 238) } : a.Home?.Branch == 1 ? Color.FromArgb(157, 157, 220) : Color.FromArgb(111, 175, 198);
         if (a.Hero)
         {
             using var pen = new Pen(heroSelection > 0 ? Art.Gold : Art.Alpha(Art.Mint, .6f), 2);
-            g.DrawEllipse(pen, p.X - 17, p.Y - 7, 34, 15);
+            g.DrawEllipse(pen, a.Position.X - 17, a.Position.Y - 7, 34, 15);
         }
-        Art.Ellipse(g, Color.FromArgb(60, 0, 0, 0), p.X - 11, p.Y - 1, 24, 8);
-        Art.Line(g, Art.Ink, 4, new(p.X - 4, p.Y - 9), new(p.X - 6, p.Y + 1));
-        Art.Line(g, Art.Ink, 4, new(p.X + 4, p.Y - 9), new(p.X + 6, p.Y + 1));
-        Art.Polygon(g, cape, new(p.X - 7, p.Y - 25 + bob), new(p.X + 7, p.Y - 25 + bob), new(p.X + 11, p.Y - 6), new(p.X - 11, p.Y - 6));
-        Art.Ellipse(g, Color.FromArgb(217, 184, 134), p.X - 6, p.Y - 35 + bob, 12, 13);
-        Art.Polygon(g, a.Hero ? cape : Color.FromArgb(164, 184, 176), new(p.X - 8, p.Y - 28 + bob), new(p.X - 5, p.Y - 38 + bob), new(p.X + 6, p.Y - 37 + bob), new(p.X + 8, p.Y - 28 + bob));
-        Art.Line(g, Art.Gold, 2, new(p.X + 9, p.Y - 14), new(p.X + 16, p.Y - 32));
-        if (a.Hero && a.Archetype == 2) Art.Ellipse(g, Color.FromArgb(188, 169, 249), p.X + 11, p.Y - 38, 10, 10);
-        if (a.Stun > 0) Art.Star(g, p + new Vector2(0, -45), 6, Art.Gold);
-        Art.Health(g, p + new Vector2(0, -43), a.Health, a.MaxHealth, a.Hero ? 35 : 24, Art.Mint);
+        CombatArt.Ally(g, a);
     }
     private static void DrawEffect(Graphics g, Effect fx)
     {
         float progress = 1 - fx.Time / fx.Duration;
         Color color = fx.Kind switch { EffectKind.Magic => Color.FromArgb(173, 173, 255), EffectKind.Frost => Color.LightBlue, EffectKind.Heal => Art.Mint, EffectKind.Leak => Color.IndianRed, _ => Art.Gold };
+        if (fx.Kind == EffectKind.DefeatEnemy)
+        {
+            CombatArt.Defeat(g, fx, progress);
+            return;
+        }
         if (fx.Kind == EffectKind.Gold)
             Art.Text(g, fx.Text, fx.To.X - 50, fx.To.Y - 30 - progress * 30, 13, Art.Alpha(Art.Gold, 1 - progress), true, 100, 35, true);
         else if (fx.Kind is EffectKind.Arrow or EffectKind.Magic or EffectKind.Rock)
         {
             var to = Vector2.Lerp(fx.From - new Vector2(0, 35), fx.To - new Vector2(0, 13), progress);
             if (fx.Kind == EffectKind.Rock) { to.Y -= MathF.Sin(progress * MathF.PI) * 45; Art.Ellipse(g, Color.FromArgb(185, 167, 126), to.X - 5, to.Y - 5, 11, 11); }
-            else Art.Line(g, Art.Alpha(color, .9f), fx.Kind == EffectKind.Arrow ? 2 : 3, Art.P(Vector2.Lerp(fx.From - new Vector2(0, 35), to, .7f)), Art.P(to));
+            else
+            {
+                var origin = fx.From - new Vector2(0, 35);
+                var direction = to - origin;
+                if (direction.LengthSquared() < .001f) direction = Vector2.UnitX;
+                direction = Vector2.Normalize(direction);
+                var side = new Vector2(-direction.Y, direction.X);
+                if (fx.Kind == EffectKind.Arrow)
+                {
+                    to.Y -= MathF.Sin(progress * MathF.PI) * 13;
+                    var tail = to - direction * 13;
+                    Art.Line(g, Art.Alpha(Color.Black, .35f), 3, Art.P(tail + Vector2.One), Art.P(to + Vector2.One));
+                    Art.Line(g, Color.FromArgb(179, 132, 72), 2, Art.P(tail), Art.P(to));
+                    Art.Polygon(g, Art.Cream, Art.P(to + direction * 4), Art.P(to - direction * 3 + side * 2.5f), Art.P(to - direction * 3 - side * 2.5f));
+                    Art.Line(g, Art.Cream, 2, Art.P(tail + side * 3), Art.P(tail + direction * 4), Art.P(tail - side * 3));
+                }
+                else
+                {
+                    Art.Line(g, Art.Alpha(color, .28f), 7, Art.P(to - direction * 21), Art.P(to));
+                    Art.Line(g, Art.Alpha(color, .9f), 2, Art.P(to - direction * 16), Art.P(to));
+                    Art.Ellipse(g, Art.Alpha(color, .22f), to.X - 9, to.Y - 9, 18, 18);
+                    Art.Ellipse(g, Art.Cream, to.X - 2, to.Y - 2, 4, 4);
+                }
+            }
         }
         else
         {
