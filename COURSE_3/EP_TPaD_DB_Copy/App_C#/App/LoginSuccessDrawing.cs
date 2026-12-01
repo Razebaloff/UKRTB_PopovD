@@ -11,6 +11,10 @@ namespace LP_PopovD_App
         private readonly Size size, displaySize;
         private readonly Bitmap before, clean, reducedBefore, overlayBuffer, letters, glow, printed;
         private readonly Graphics overlayGraphics;
+        private Bitmap? weatherBitmap;
+        private byte[]? weatherPixels;
+        internal LoginEffectsCache? SharedEffects { get; set; }
+        internal Size WeatherSize=>size;
         private readonly List<PanelDissolve> panels = new();
         private readonly SnowSeed[] dust = SnowDrawing.Seeds(380, 81230);
         private readonly PointF[][] dustPaths;
@@ -291,7 +295,8 @@ namespace LP_PopovD_App
                 g.CompositingMode = CompositingMode.SourceCopy;
                 // Статичная ткань остаётся в нативном разрешении, а динамика — в лёгком буфере.
                 Bitmap background = milliseconds <= 0 ? before : clean;
-                g.DrawImage(background,new Rectangle(Point.Empty,displaySize),0,0,background.Width,background.Height,GraphicsUnit.Pixel);
+                // The scene and destination are already the same size, with 96-DPI backing surfaces.
+                g.DrawImageUnscaled(background,0,0);
                 if (milliseconds <= 0) return;
                 overlayGraphics.CompositingMode = CompositingMode.SourceCopy;
                 overlayGraphics.Clear(Color.Transparent);
@@ -312,15 +317,51 @@ namespace LP_PopovD_App
         {
             float time = Math.Clamp(milliseconds, 0, DurationMilliseconds) / 1000;
             foreach (PanelDissolve panel in panels) panel.Draw(g, time);
-            RectangleF canvas = RinkDrawing.GetCanvasBounds(size);
-            GraphicsState state = g.Save();
-            g.TranslateTransform(canvas.X, canvas.Y);
-            g.ScaleTransform(canvas.Width / 1600, canvas.Height / 800);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-            DrawWind(g, time);
-            DrawDust(g, time);
-            g.Restore(state);
+            int frame=Math.Clamp((int)MathF.Round(milliseconds*60/1000),0,156);
+            if(SharedEffects!=null && time<2.15f)
+            {
+                weatherPixels??=new byte[checked(size.Width*size.Height*4)];
+                if(SharedEffects.TryWeather(frame,weatherPixels))
+                {
+                    if(weatherBitmap==null)
+                    {
+                        weatherBitmap=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
+                        weatherBitmap.SetResolution(96,96);
+                    }
+                    LoginFramePixels.Write(weatherBitmap,weatherPixels);
+                    g.DrawImageUnscaled(weatherBitmap,0,0);
+                    return;
+                }
+            }
+            DrawWeather(g,time);
+        }
+
+        internal void DrawWeather(Graphics g,float time)
+        {
+            RectangleF canvas=RinkDrawing.GetCanvasBounds(size);
+            GraphicsState state=g.Save();
+            try
+            {
+                g.TranslateTransform(canvas.X,canvas.Y);
+                g.ScaleTransform(canvas.Width/1600,canvas.Height/800);
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+                DrawWind(g,time);
+                DrawDust(g,time);
+            }
+            finally{g.Restore(state);}
+        }
+
+        internal bool PrepareLight(float milliseconds,byte[] alpha)
+        {
+            float time=Math.Clamp(milliseconds,0,DurationMilliseconds)/1000f;
+            float strength=SnowDrawing.Smooth((time-.86f)/.28f)*(1-SnowDrawing.Smooth((time-1.50f)/.36f));
+            if(strength<=.001f)return false;
+            float falling=Math.Clamp((time-1.20f)/(ContactSeconds-1.20f),0,1);
+            PointF position=new(initial.X,initial.Y+(landed.Y-initial.Y)*falling*falling*falling);
+            float extension=.70f+.30f*SnowDrawing.Smooth((time-.86f)/.42f);
+            light.PrepareAlpha(displaySize,RinkDrawing.GetCanvasBounds(displaySize),position,strength,extension,alpha);
+            return true;
         }
 
         private void DrawName(Graphics g, float milliseconds)
@@ -351,7 +392,8 @@ namespace LP_PopovD_App
             if (glowStrength > .001f)
             {
                 float extension = .70f + .30f * SnowDrawing.Smooth((time - .86f) / .42f);
-                light.Draw(g, displaySize, canvas, position, glowStrength, extension);
+                light.Draw(g, displaySize, canvas, position, glowStrength, extension, SharedEffects,
+                    Math.Clamp((int)MathF.Round(milliseconds*60/1000),0,156));
                 DrawSprite(g, glow, position, grow, squash, glowStrength * .48f, alpha);
             }
             if (printedStrength > 0)
@@ -700,7 +742,7 @@ namespace LP_PopovD_App
 
         public void Dispose()
         {
-            light.Dispose();
+            light.Dispose();weatherBitmap?.Dispose();
             overlayGraphics.Dispose(); overlayBuffer.Dispose();
             reducedBefore.Dispose();
             before.Dispose(); clean.Dispose(); letters.Dispose(); glow.Dispose(); printed.Dispose();

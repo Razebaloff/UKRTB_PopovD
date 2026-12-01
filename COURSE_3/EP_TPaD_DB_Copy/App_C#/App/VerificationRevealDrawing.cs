@@ -89,8 +89,7 @@ namespace LP_PopovD_App
             try
             {
                 g.CompositingMode = CompositingMode.SourceCopy;
-                g.DrawImage(background, new Rectangle(Point.Empty, background.Size), 0, 0,
-                    background.Width, background.Height, GraphicsUnit.Pixel);
+                g.DrawImageUnscaled(background,0,0);
                 g.CompositingMode = CompositingMode.SourceOver;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBilinear;
@@ -112,9 +111,11 @@ namespace LP_PopovD_App
 
         private void Assemble(float milliseconds)
         {
+            Span<int> amountTable=stackalloc int[256];
+            for(int i=0;i<256;i++)amountTable[i]=(int)(255*SnowDrawing.Smooth((milliseconds-640-i/255f*780)/150));
             for (int i = 0; i < pixels.Length; i++)
             {
-                int amount = (int)(255 * SnowDrawing.Smooth((milliseconds - 640 - arrival[i] / 255f * 780) / 150));
+                int amount=amountTable[arrival[i]];
                 int c = original[i];
                 int a = (int)((uint)c >> 24) * amount / 255;
                 int r = (c >> 16 & 255) * amount / 255;

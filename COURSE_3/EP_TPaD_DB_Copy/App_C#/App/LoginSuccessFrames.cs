@@ -1,13 +1,11 @@
 using System.Diagnostics;
 using System.Drawing.Imaging;
-using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace LP_PopovD_App
 {
-    // Все кадры — нативные 32 bpp PArgb, без JPEG, уменьшения размера
-    // или потери пикселей. XOR с чистой сценой делает неизменный фон нулями.
+    // Native 32-bit pixel transfer without image scaling.
     internal static class LoginFramePixels
     {
         internal static void Read(Bitmap bitmap,byte[] buffer)
@@ -41,71 +39,53 @@ namespace LP_PopovD_App
         }
     }
 
+    // Bounded live player shared by login, camera and verification transitions.
+    // No compressed full frames, no full-animation preparation and no renderer on UI.
     internal sealed class LoginSuccessFrames : IDisposable
     {
         private const int Fps=60;
-        private const int FrameCount=LoginSuccessDrawing.DurationMilliseconds*Fps/1000+1;
-        private const long CacheLimit=384L*1024*1024;
         private readonly object gate=new();
         private readonly Size size;
-        private readonly byte[] baseline;
+        private readonly int duration,lastIndex;
+        private readonly Action<Graphics,float> render;
+        private readonly IDisposable owner;
+        private readonly string reportName;
+        private readonly Bitmap canvas;
         private byte[] front,back;
-        private readonly byte[][] cached;
         private bool started,running,disposed,released,failed,finishSoon;
         private int published,painted=-1,paintCount,skipped,nativeFallbacks;
-        private readonly List<double> decodeTimes=new(FrameCount),paintGaps=new(FrameCount),presentTimes=new(FrameCount);
+        private readonly List<double> renderTimes=new(160),paintGaps=new(160),presentTimes=new(160);
         private readonly Stopwatch playback=new();
         private double lastPaint,firstPaint,prepareMs;
-        private long cacheBytes;
-        internal LoginSuccessFrames(LoginSuccessDrawing drawing,Size size,CancellationToken cancel=default)
+
+        internal LoginSuccessFrames(LoginSuccessDrawing drawing,Size size)
+            : this(size,LoginSuccessDrawing.DurationMilliseconds,drawing.Draw,drawing,"login-playback") {}
+
+        internal LoginSuccessFrames(Size size,int duration,Action<Graphics,float> render,IDisposable owner,string reportName)
         {
-            this.size=size;
+            this.size=size;this.duration=duration;this.render=render;this.owner=owner;this.reportName=reportName;
+            lastIndex=(int)Math.Ceiling(duration*Fps/1000d);
             var preparation=Stopwatch.StartNew();
             int bytes=checked(size.Width*size.Height*4);
-            baseline=new byte[bytes];front=new byte[bytes];back=new byte[bytes];cached=new byte[FrameCount][];
-            drawing.CopyCleanPixels(baseline);
-            byte[] compressed=new byte[BrotliEncoder.GetMaxCompressedLength(bytes)];
-            using Bitmap canvas=new(size.Width,size.Height,PixelFormat.Format32bppPArgb);
-            canvas.SetResolution(96,96);
-            for(int i=0;i<FrameCount;i++)
+            front=new byte[bytes];back=new byte[bytes];
+            canvas=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
+            try
             {
-                cancel.ThrowIfCancellationRequested();
-                using(Graphics target=Graphics.FromImage(canvas))drawing.Draw(target,i*1000f/Fps);
-                LoginFramePixels.Read(canvas,back);
-                LoginFramePixels.Xor(back,baseline);
-                if(!BrotliEncoder.TryCompress(back,compressed,out int written,quality:1,window:22))
-                    throw new InvalidOperationException("Не удалось сжать кадр анимации.");
-                cacheBytes+=written;
-                if(cacheBytes>CacheLimit)
-                    throw new InvalidOperationException("Недостаточно бюджета памяти для полноразмерной анимации.");
-                cached[i]=compressed.AsSpan(0,written).ToArray();
+                canvas.SetResolution(96,96);
+                RenderInto(0,front);
+                prepareMs=preparation.Elapsed.TotalMilliseconds;
             }
-            cancel.ThrowIfCancellationRequested();
-            Decode(0,front);
-            prepareMs=preparation.Elapsed.TotalMilliseconds;
+            catch{canvas.Dispose();throw;}
         }
 
-        // Только для изолированного теста. Проверка полного RGBA-кадра,
-        // включая альфу и все пиксели фона.
-        internal bool VerifyFrame(LoginSuccessDrawing original,int index)
+        private void RenderInto(int index,byte[] target)
         {
-            if(started||disposed)throw new InvalidOperationException("Проверка допустима только до запуска.");
-            if(index<0||index>=FrameCount)throw new ArgumentOutOfRangeException(nameof(index));
-            using Bitmap expected=original.Render(index*1000f/Fps);
-            byte[] reference=new byte[baseline.Length];
-            LoginFramePixels.Read(expected,reference);
-            Decode(index,back);
-            return reference.AsSpan().SequenceEqual(back);
+            float ms=Math.Min(duration,index*1000f/Fps);
+            using(Graphics g=Graphics.FromImage(canvas))render(g,ms);
+            LoginFramePixels.Read(canvas,target);
         }
         internal double PreparationMilliseconds=>prepareMs;
-        internal double CompressedMiB=>cacheBytes/1048576d;
-
-        private void Decode(int index,byte[] target)
-        {
-            if(!BrotliDecoder.TryDecompress(cached[index],target,out int written)||written!=target.Length)
-                throw new InvalidDataException("Повреждён кэш кадра.");
-            LoginFramePixels.Xor(target,baseline);
-        }
+        internal double BufferMiB=>3d*front.Length/1048576d;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct BitmapInfo
@@ -161,55 +141,67 @@ namespace LP_PopovD_App
             }
         }
 
-        internal bool Finished{get{lock(gate)return failed||(published==FrameCount-1&&painted==published);}}
+
+        internal bool Finished { get { lock(gate)return failed||(published==lastIndex&&painted==published); } }
         internal void Start(Action frameReady)
         {
             lock(gate)
             {
                 if(started||disposed)return;
                 started=running=true;
-                _=Task.Run(()=>PlayAsync(frameReady));
+                playback.Start();
+                _=Task.Factory.StartNew(()=>Play(frameReady),CancellationToken.None,
+                    TaskCreationOptions.LongRunning,TaskScheduler.Default);
             }
         }
         internal void Request(float milliseconds)
         {
-            if(milliseconds<LoginSuccessDrawing.DurationMilliseconds)return;
+            if(milliseconds<duration)return;
             lock(gate){if(!disposed)finishSoon=true;}
         }
 
         [DllImport("winmm.dll",ExactSpelling=true)] private static extern uint timeBeginPeriod(uint period);
         [DllImport("winmm.dll",ExactSpelling=true)] private static extern uint timeEndPeriod(uint period);
 
-        private async Task PlayAsync(Action frameReady)
+        private void WaitUntil(double due)
+        {
+            // Dedicated worker, bounded short spin. The UI never waits here.
+            while(true)
+            {
+                double remaining=due-playback.Elapsed.TotalMilliseconds;
+                if(remaining<=0)return;
+                if(remaining>2)Thread.Sleep(Math.Max(1,(int)(remaining-1)));
+                else if(remaining>.35)Thread.Yield();
+                else Thread.SpinWait(32);
+            }
+        }
+        private void Play(Action frameReady)
         {
             bool precise=false;
             try
             {
                 precise=OperatingSystem.IsWindows()&&timeBeginPeriod(1)==0;
-                playback.Start();
                 int index=1;
-                while(index<FrameCount)
+                while(index<=lastIndex)
                 {
-                    lock(gate)
+                    bool finish;
+                    lock(gate){if(disposed)break;finish=finishSoon;}
+                    if(finish)index=lastIndex;
+                    else
                     {
-                        if(disposed)break;
-                        if(finishSoon)index=FrameCount-1;
+                        // Never queue stale work. Use the fixed 60-Hz time grid;
+                        // produce the upcoming frame before its presentation deadline.
+                        int due=(int)(playback.Elapsed.TotalMilliseconds*Fps/1000);
+                        index=Math.Min(lastIndex,Math.Max(index,due));
                     }
-                    // Готовим следующий кадр заранее, пока отображается предыдущий.
                     long start=Stopwatch.GetTimestamp();
-                    Decode(index,back);
-                    double decodeMs=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-                    double target=index*1000d/Fps;
-                    if(index==FrameCount-1)
-                    {
-                        lock(gate){if(finishSoon)target=playback.Elapsed.TotalMilliseconds;}
-                    }
-                    double wait=target-playback.Elapsed.TotalMilliseconds;
-                    if(wait>0)await Task.Delay(Math.Max(1,(int)Math.Ceiling(wait))).ConfigureAwait(false);
+                    RenderInto(index,back);
+                    double ms=Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                    if(!finish)WaitUntil(Math.Min(duration,index*1000d/Fps));
                     lock(gate)
                     {
                         if(disposed)break;
-                        decodeTimes.Add(decodeMs);
+                        renderTimes.Add(ms);
                         (front,back)=(back,front);published=index;
                     }
                     frameReady();
@@ -218,17 +210,13 @@ namespace LP_PopovD_App
             }
             catch(Exception e)
             {
-                Trace.WriteLine("Login playback: "+e.GetType().Name);
+                Trace.WriteLine("Animation playback: "+e.GetType().Name);
                 lock(gate){if(!disposed)failed=true;}
             }
             finally
             {
                 if(precise)timeEndPeriod(1);
-                lock(gate)
-                {
-                    running=false;
-                    if(disposed)Release();
-                }
+                lock(gate){running=false;if(disposed)Release();}
             }
         }
 
@@ -237,20 +225,19 @@ namespace LP_PopovD_App
             lock(gate)
             {
                 if(disposed)return;
-                // Ровно одна копия готового кадра без масштабирования.
                 long begin=Stopwatch.GetTimestamp();
                 Present(g);
-                double presentMs=Stopwatch.GetElapsedTime(begin).TotalMilliseconds;
+                double elapsed=Stopwatch.GetElapsedTime(begin).TotalMilliseconds;
                 if(painted==published)return;
-                presentTimes.Add(presentMs);
-                if(painted<0)firstPaint=playback.Elapsed.TotalMilliseconds;
-                if(painted>=0)
+                presentTimes.Add(elapsed);
+                double now=playback.Elapsed.TotalMilliseconds;
+                if(painted<0)firstPaint=now;
+                else
                 {
                     skipped+=Math.Max(0,published-painted-1);
-                    paintGaps.Add(playback.Elapsed.TotalMilliseconds-lastPaint);
+                    paintGaps.Add(now-lastPaint);
                 }
-                lastPaint=playback.Elapsed.TotalMilliseconds;
-                painted=published;paintCount++;
+                lastPaint=now;painted=published;paintCount++;
             }
         }
         internal Bitmap? Snapshot()
@@ -267,32 +254,29 @@ namespace LP_PopovD_App
         {
             if(released)return;
             released=true;
-            // Кадры с полями авторизации остаются только в памяти.
-            // Отчёт не содержит логинов, кодов, паролей или изображений.
             var report=new
             {
-                version="prepared-frames-v2-native",width=size.Width,height=size.Height,
-                targetFps=Fps,expectedFrames=FrameCount,paintedFrames=paintCount,skippedFrames=skipped,
-                preparationMs=prepareMs,compressedMiB=cacheBytes/1048576d,
-                utc=DateTimeOffset.UtcNow,
-                playbackMs=lastPaint-firstPaint,decodeP95Ms=P95(decodeTimes),paintGapP95Ms=P95(paintGaps),
+                version="live-layers-v3",width=size.Width,height=size.Height,
+                targetFps=Fps,expectedFrames=lastIndex+1,paintedFrames=paintCount,skippedFrames=skipped,
+                preparationMs=prepareMs,bufferMiB=BufferMiB,utc=DateTimeOffset.UtcNow,
+                playbackMs=lastPaint-firstPaint,renderP95Ms=P95(renderTimes),paintGapP95Ms=P95(paintGaps),
                 presentP95Ms=P95(presentTimes),nativeFallbacks,
                 measuredPaintFps=lastPaint>firstPaint?(paintCount-1)*1000d/(lastPaint-firstPaint):0,
-                maxPaintGapMs=paintGaps.Count==0?0:paintGaps.Max(),completed=painted==FrameCount-1&&!failed
+                maxPaintGapMs=paintGaps.Count==0?0:paintGaps.Max(),completed=painted==lastIndex&&!failed
             };
             bool writeReport=started;
             _=Task.Run(()=>
             {
-                Array.Clear(baseline);Array.Clear(front);Array.Clear(back);
-                foreach(byte[] frame in cached)if(frame!=null)Array.Clear(frame);
-                if(!writeReport)return;
                 try
                 {
+                    canvas.Dispose();owner.Dispose();
+                    Array.Clear(front);Array.Clear(back);
+                    if(!writeReport)return;
                     string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LP_PopovD_App","diagnostics");
                     Directory.CreateDirectory(dir);
-                    File.WriteAllText(Path.Combine(dir,"login-playback.json"),JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));
+                    File.WriteAllText(Path.Combine(dir,reportName+".json"),JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));
                 }
-                catch(Exception e){Trace.WriteLine("Login diagnostics: "+e.GetType().Name);}
+                catch(Exception e){Trace.WriteLine("Animation diagnostics: "+e.GetType().Name);}
             });
         }
         private static double P95(List<double> values)
@@ -302,12 +286,14 @@ namespace LP_PopovD_App
         }
         public void Dispose()
         {
-            lock(gate)
-            {
-                if(disposed)return;
-                disposed=true;
-                if(!running)Release();
-            }
+            lock(gate){if(disposed)return;disposed=true;if(!running)Release();}
         }
+    }
+
+    internal sealed class AnimationResources : IDisposable
+    {
+        private readonly IDisposable[] resources;
+        internal AnimationResources(params IDisposable[] resources)=>this.resources=resources;
+        public void Dispose(){foreach(IDisposable resource in resources)resource.Dispose();}
     }
 }

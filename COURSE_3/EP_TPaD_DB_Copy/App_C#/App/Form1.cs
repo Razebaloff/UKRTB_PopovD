@@ -14,6 +14,8 @@ namespace LP_PopovD_App
         private Bitmap? sceneCache, transitionFrom, transitionTo, stickBackdrop;
         private PointF transitionOrigin;
         private TransitionFrameRenderer? transitionRenderer;
+        private LoginSuccessFrames? transitionPlayback;
+        private LoginEffectsCache? loginEffects;
         private bool revealOnly, focusCodeAfterTransition, focusInformationOnReturn, exporting;
         private readonly Stopwatch transitionClock = new(), stickClock = Stopwatch.StartNew(),
             successClock = new();
@@ -76,11 +78,7 @@ namespace LP_PopovD_App
             transitionTimer = new System.Windows.Forms.Timer(components!) { Interval = 15 };
             transitionTimer.Tick += (_, _) =>
             {
-                int duration = verificationReveal != null ? VerificationRevealDrawing.DurationMilliseconds
-                    : revealOnly ? TransitionDrawing.RevealMilliseconds : TransitionDrawing.DurationMilliseconds;
-                if (transitionClock.IsRunning && transitionClock.ElapsedMilliseconds >= duration) FinishTransition();
-                else if (verificationReveal == null && revealOnly) Invalidate(ToPixels(new RectangleF(495, 495, 610, 220)));
-                else Invalidate();
+                if(transitionPlayback?.Finished==true)FinishTransition();
             };
             stickTimer = new System.Windows.Forms.Timer(components!) { Interval = 15 };
             stickTimer.Tick += (_, _) =>
@@ -179,6 +177,7 @@ namespace LP_PopovD_App
             CancelButtonAnimation();
             DropTransition();
             CancelLoginAnimation();
+            loginEffects?.Dispose();loginEffects=null;
             preparingAction = false;
             sceneCache = null;
             surfaces?.Dispose();
@@ -211,6 +210,7 @@ namespace LP_PopovD_App
                 }
                 Invalidate(true);
                 _ = WarmScenesAsync(cache);
+                EnsureLoginEffects();
             }
             catch (OperationCanceledException) { }
             catch (Exception error) { ShowRenderError(error, cache); }
@@ -248,57 +248,22 @@ namespace LP_PopovD_App
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             // Готовый кадр полностью закрывает фон, повторная заливка не нужна.
-            if(loginSuccess==null)base.OnPaintBackground(e);
+            if(loginSuccess==null&&transitionPlayback==null)base.OnPaintBackground(e);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (verificationReveal != null)
+            if(transitionPlayback!=null)
             {
-                bool first = !transitionClock.IsRunning;
-                if (first) transitionClock.Restart();
-                verificationReveal.Draw(e.Graphics, first ? 0 : (float)transitionClock.Elapsed.TotalMilliseconds);
+                StartFramePlayback(transitionPlayback,transitionClock);
+                transitionPlayback.Draw(e.Graphics);
                 return;
             }
-            if (transitionFrom != null && transitionTo != null)
+            if(loginSuccess!=null)
             {
-                bool first = !transitionClock.IsRunning;
-                if (first) transitionClock.Restart();
-                int duration = revealOnly ? TransitionDrawing.RevealMilliseconds : TransitionDrawing.DurationMilliseconds;
-                transitionRenderer!.Draw(e.Graphics, first ? 0 : (float)transitionClock.Elapsed.TotalMilliseconds / duration);
-                return;
-            }
-            if (loginSuccess != null)
-            {
-                var frames = loginSuccess;
-                if (!successClock.IsRunning)
-                {
-                    successClock.Restart();
-                    int notificationPending = 0;
-                    frames.Start(() =>
-                    {
-                        // Не ставим в очередь несколько уведомлений, если UI занят.
-                        if (Interlocked.Exchange(ref notificationPending, 1) != 0) return;
-                        try
-                        {
-                            BeginInvoke((Action)(() =>
-                            {
-                                Interlocked.Exchange(ref notificationPending, 0);
-                                if (ReferenceEquals(loginSuccess, frames) && !IsDisposed && !Disposing)
-                                {
-                                    Invalidate();
-                                    Update(); // Готовый кадр предъявляется сразу, не ждёт очереди WM_PAINT.
-                                }
-                            }));
-                        }
-                        catch (InvalidOperationException)
-                        {
-                            Interlocked.Exchange(ref notificationPending, 0);
-                        }
-                    });
-                }
-                frames.Draw(e.Graphics);
+                StartFramePlayback(loginSuccess,successClock);
+                loginSuccess.Draw(e.Graphics);
                 return;
             }
             if (stickAnimation.Active && stickBackdrop != null)
@@ -320,6 +285,39 @@ namespace LP_PopovD_App
             }
             if (screen is not (AppScreen.Entry or AppScreen.Schedule) && !loading)
                 backButton.PaintCrackedIce(e.Graphics);
+        }
+
+        private void StartFramePlayback(LoginSuccessFrames frames,Stopwatch clock)
+        {
+            if(clock.IsRunning)return;
+            clock.Restart();
+            int pending=0;
+            frames.Start(()=>
+            {
+                if(Interlocked.Exchange(ref pending,1)!=0)return;
+                try
+                {
+                    BeginInvoke((Action)(()=>
+                    {
+                        Interlocked.Exchange(ref pending,0);
+                        if(IsDisposed||Disposing)return;
+                        if(!ReferenceEquals(loginSuccess,frames)&&!ReferenceEquals(transitionPlayback,frames))return;
+                        Invalidate();Update();
+                    }));
+                }
+                catch(InvalidOperationException){Interlocked.Exchange(ref pending,0);}
+            });
+        }
+
+        private void EnsureLoginEffects()
+        {
+            if(screen is not (AppScreen.Login or AppScreen.Registration))
+            {loginEffects?.Dispose();loginEffects=null;return;}
+            if(ClientSize.Width<1||ClientSize.Height<1)return;
+            bool registration=screen==AppScreen.Registration;
+            if(loginEffects?.Size==ClientSize&&loginEffects.Registration==registration)return;
+            loginEffects?.Dispose();
+            loginEffects=new LoginEffectsCache(ClientSize,registration);
         }
 
         private async void HandleAnimatedButtonClick(object? sender, EventArgs e)
@@ -535,8 +533,8 @@ namespace LP_PopovD_App
             scheduleBoard.OverlayPaint -= PaintScheduleCracks;
             titleGlow?.Dispose(); titleGlow = null;
             surfaces?.Dispose(); surfaces = null; sceneCache = null;
-            transitionRenderer?.Dispose(); transitionRenderer = null;
-            transitionFrom?.Dispose(); transitionTo?.Dispose(); transitionFrom = transitionTo = null;
+            DropTransition();
+            loginEffects?.Dispose();loginEffects=null;
             stickBackdrop?.Dispose(); stickBackdrop = null;
             successPreparation?.Cancel();
             loginSuccess?.Dispose(); loginSuccess = null;
@@ -820,6 +818,10 @@ namespace LP_PopovD_App
             transitionOrigin = origin;
             transitionRenderer = new TransitionFrameRenderer(ClientSize, before, after, origin, soft,
                 soft ? ToPixels(new RectangleF(495, 495, 610, 220)) : null);
+            int duration=soft?TransitionDrawing.RevealMilliseconds:TransitionDrawing.DurationMilliseconds;
+            var renderer=transitionRenderer;
+            transitionPlayback=new LoginSuccessFrames(ClientSize,duration,
+                (g,ms)=>renderer.Draw(g,ms/duration),new AnimationResources(renderer,before,after),"transition-playback");
             revealOnly = soft;
             transitionClock.Reset();
             transitionTimer.Start();
@@ -907,15 +909,24 @@ namespace LP_PopovD_App
         {
             if (transitionTimer == null) return;
             transitionTimer.Stop(); transitionClock.Reset();
-            verificationReveal?.Dispose(); verificationReveal = null;
-            transitionRenderer?.Dispose(); transitionRenderer = null;
-            transitionFrom?.Dispose(); transitionTo?.Dispose(); transitionFrom = transitionTo = null;
+            if(transitionPlayback!=null)
+            {
+                transitionPlayback.Dispose();transitionPlayback=null;
+            }
+            else
+            {
+                verificationReveal?.Dispose();
+                transitionRenderer?.Dispose();
+                transitionFrom?.Dispose();transitionTo?.Dispose();
+            }
+            verificationReveal=null;transitionRenderer=null;transitionFrom=transitionTo=null;
         }
 
         private void FinishTransition()
         {
             DropTransition();
             ShowScreenControls();
+            EnsureLoginEffects();
             if (screen == AppScreen.Entry) entryButton.Focus();
             else if (screen == AppScreen.Menu) (focusInformationOnReturn ? informationButton : rentButton).Focus();
             else if (screen == AppScreen.Information) mapButton.Focus();
@@ -1151,9 +1162,9 @@ namespace LP_PopovD_App
                 }
                 Size size=ClientSize;
                 string name=successLogin;
-                authStatus="Подготовка анимации…";
-                HideScreenControls();
-                Invalidate();
+                // Keep the existing screen visible until the first frame is ready.
+                // No full animation preparation and no temporary loading inscription.
+                var shared=loginEffects;
                 // Владение снимками передаётся только рабочей задаче.
                 Bitmap initial=before,background=clean;
                 before=clean=null;
@@ -1162,13 +1173,18 @@ namespace LP_PopovD_App
                     LoginSuccessDrawing? drawing=null;
                     try
                     {
+                        cancellation.Token.ThrowIfCancellationRequested();
                         drawing=new LoginSuccessDrawing(size,initial,background,name,registration);
-                        return new LoginSuccessFrames(drawing,size,cancellation.Token);
+                        drawing.SharedEffects=shared;
+                        var result=new LoginSuccessFrames(drawing,size);
+                        drawing=null; // ownership transferred to the streaming player
+                        return result;
                     }
-                    finally
+                    catch
                     {
                         if(drawing!=null)drawing.Dispose();
                         else{initial.Dispose();background.Dispose();}
+                        throw;
                     }
                 });
                 if(cache!=surfaces||IsDisposed||Disposing||cancellation.IsCancellationRequested)
@@ -1190,7 +1206,7 @@ namespace LP_PopovD_App
                 try
                 {
                     string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LP_PopovD_App","diagnostics");
-                    string json=System.Text.Json.JsonSerializer.Serialize(new{version="prepared-frames-v2-native",completed=false,phase="preparation",error=error.GetType().Name});
+                    string json=System.Text.Json.JsonSerializer.Serialize(new{version="live-layers-v3",completed=false,phase="preparation",error=error.GetType().Name});
                     _=Task.Run(()=>{try{Directory.CreateDirectory(dir);File.WriteAllText(Path.Combine(dir,"login-playback.json"),json);}catch(IOException){}catch(UnauthorizedAccessException){}});
                 }
                 catch(Exception diagnosticError){Trace.WriteLine(diagnosticError.GetType().Name);}
@@ -1393,6 +1409,8 @@ namespace LP_PopovD_App
             base.OnFormClosing(e);
             if (e.Cancel) return;
             transitionTimer.Stop(); stickTimer.Stop(); successTimer.Stop();
+            DropTransition();CancelLoginAnimation();
+            loginEffects?.Dispose();loginEffects=null;
             surfaces?.Dispose(); surfaces = null;
             stickAnimation.Cancel();
         }

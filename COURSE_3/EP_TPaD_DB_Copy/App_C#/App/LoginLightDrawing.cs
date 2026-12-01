@@ -137,9 +137,8 @@ namespace LP_PopovD_App
             return lo<=hi;
         }
 
-        internal void Draw(Graphics g,Size displaySize,RectangleF canvas,PointF center,float strength,float extension)
+        private void Rasterize(Size displaySize,RectangleF canvas,PointF center,float strength,float extension)
         {
-            if(strength<=.001f)return;
             EnsureLayer(displaySize);
             Array.Clear(coverage);
             int w=displaySize.Width,h=displaySize.Height;
@@ -176,8 +175,23 @@ namespace LP_PopovD_App
                     }
                 }
             }
-            // Все лучи имеют один оттенок, поэтому объединяем альфу по правилу
-            // source-over и создаём один нативный PArgb-слой вместо 17 DrawImage.
+        }
+
+        internal void PrepareAlpha(Size displaySize,RectangleF canvas,PointF center,float strength,float extension,byte[] target)
+        {
+            Rasterize(displaySize,canvas,center,strength,extension);
+            coverage.AsSpan().CopyTo(target);
+        }
+
+        internal void Draw(Graphics g,Size displaySize,RectangleF canvas,PointF center,float strength,float extension,
+            LoginEffectsCache? cache=null,int frame=0)
+        {
+            if(strength<=.001f)return;
+            EnsureLayer(displaySize);
+            if(cache==null||!cache.TryLight(frame,coverage))
+                Rasterize(displaySize,canvas,center,strength,extension);
+            int w=displaySize.Width,h=displaySize.Height;
+            // All rays share one tint. Composite the cached native alpha layer.
             for(int i=0;i<pixels.Length;i++)pixels[i]=colors[coverage[i]];
             BitmapData data=layer!.LockBits(new Rectangle(Point.Empty,displaySize),ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb);
             try

@@ -72,7 +72,14 @@ namespace LP_PopovD_App
                     g.Restore(state);
                 }
                 verificationReveal = new VerificationRevealDrawing(background, fields, code, codeInput.Bounds);
-                owned.Clear(); // Владение спрайтами передано анимации.
+                owned.Clear(); // Ownership transferred to the reveal renderer.
+                try
+                {
+                    var reveal=verificationReveal;
+                    transitionPlayback=new LoginSuccessFrames(ClientSize,VerificationRevealDrawing.DurationMilliseconds,
+                        reveal.Draw,reveal,"verification-playback");
+                }
+                catch{verificationReveal.Dispose();verificationReveal=null;throw;}
                 focusCodeAfterTransition = true;
                 HideScreenControls();
                 ActiveControl = null;
