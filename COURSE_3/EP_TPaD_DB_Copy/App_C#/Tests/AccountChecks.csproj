@@ -12,5 +12,6 @@
     <PackageReference Include="MailKit" Version="4.18.2" />
     <Compile Include="AccountChecks.cs" />
     <Compile Include="../App/AccountService.cs" Link="AccountService.cs" />
+    <Compile Include="../App/AuthInputRules.cs" Link="AuthInputRules.cs" />
   </ItemGroup>
 </Project>

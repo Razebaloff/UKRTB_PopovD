@@ -1,4 +1,4 @@
--- Запустить в отдельной ТЕСТОВОЙ HockeyCentre после Task3,6,9,10,11,13,14.
+-- Запустить в отдельной ТЕСТОВОЙ HockeyCentre после Task3,6,9,10,11,13,14,15.
 -- Проверяет ограничения и связанный процесс. Все изменения откатываются.
 BEGIN;
 DO $$
@@ -18,6 +18,18 @@ BEGIN
  PERFORM public.hockey_save_profile(u2,'Тест','Другой','');
  PERFORM public.hockey_save_profile(m,'Тест','Менеджер','');
  PERFORM public.hockey_save_profile(a,'Тест','Администратор','');
+ rejected:=false;
+ BEGIN PERFORM public.hockey_save_profile(u,NULL,'Иван',''); EXCEPTION WHEN raise_exception THEN rejected:=true; END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Валидация: NULL фамилия'; END IF;
+ rejected:=false;
+ BEGIN PERFORM public.hockey_create_booking(b,u,d,0,NULL,'Тест'); EXCEPTION WHEN raise_exception THEN rejected:=true; END;
+ IF NOT rejected OR EXISTS(SELECT 1 FROM public.hockey_booking WHERE id_booking=b) THEN RAISE EXCEPTION 'Валидация: NULL зоны'; END IF;
+ rejected:=false;
+ BEGIN PERFORM public.hockey_create_booking(b,u,d,0,1,E'\t'); EXCEPTION WHEN raise_exception THEN rejected:=true; END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Валидация: пустой арендатор'; END IF;
+ rejected:=false;
+ BEGIN PERFORM public.hockey_create_booking(b,u,d,11,1,'Тест'); EXCEPTION WHEN raise_exception THEN rejected:=true; END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Валидация: недопустимый слот'; END IF;
  PERFORM public.hockey_create_booking(b,u,d,0,1,'Тестовая команда');
  PERFORM public.hockey_change_booking(u,b,'edit','Изменено владельцем');
  IF NOT EXISTS(SELECT 1 FROM public.hockey_order_report WHERE id_booking=b AND tenant='Изменено владельцем' AND status='Новый') THEN RAISE EXCEPTION 'CRUD: изменение владельцем не сохранено'; END IF;
@@ -50,6 +62,15 @@ BEGIN
  rejected:=false;
  BEGIN PERFORM public.hockey_change_booking(a,b,'delete'); EXCEPTION WHEN raise_exception THEN rejected:=true; END;
  IF NOT rejected THEN RAISE EXCEPTION 'CRUD: администратор удалил активный заказ'; END IF;
+ rejected:=false;
+ BEGIN PERFORM public.hockey_change_booking(a,b,'edit','Тест',-1); EXCEPTION WHEN raise_exception THEN rejected:=true; END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Валидация: отрицательная цена'; END IF;
+ rejected:=false;
+ BEGIN PERFORM public.hockey_change_booking(a,b,'edit','Тест',1.001); EXCEPTION WHEN raise_exception THEN rejected:=true; END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Валидация: дробная копейка'; END IF;
+ rejected:=false;
+ BEGIN PERFORM public.hockey_change_booking(a,b,'edit','Тест','NaN'::numeric); EXCEPTION WHEN raise_exception THEN rejected:=true; END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Валидация: NaN'; END IF;
  PERFORM public.hockey_change_booking(a,b,'edit','Изменённая команда',1234.50);
  IF NOT EXISTS(SELECT 1 FROM public.hockey_order_report WHERE id_booking=b AND price=1234.50 AND status='Подтверждён' AND tenant='Изменённая команда') THEN RAISE EXCEPTION 'Отчёт не отражает изменения'; END IF;
  rejected:=false;

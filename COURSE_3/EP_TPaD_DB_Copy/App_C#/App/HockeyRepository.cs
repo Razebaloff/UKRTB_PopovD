@@ -30,6 +30,10 @@ namespace LP_PopovD_App
         }
         internal void Profile(string login,string last,string first,string middle)
         {
+            last=last.Trim();first=first.Trim();middle=middle.Trim();
+            if(last.Length is <1 or >100 || first.Length is <1 or >100 || middle.Length>100 ||
+                new[]{last,first,middle}.Any(v=>v.Any(char.IsControl)))
+                throw new InvalidOperationException("Введите фамилию и имя (до 100 символов); отчество — при наличии. Управляющие символы недопустимы.");
             var actor=Actor(login);
             using var c=Open();
             using var q=Cmd(c,"SELECT public.hockey_save_profile(@a,@l,@f,@m)",("a",actor.Id),("l",last),("f",first),("m",middle));
@@ -86,10 +90,12 @@ namespace LP_PopovD_App
         {
             var actor=Actor(login);
             if(actor.Role!="user")throw new InvalidOperationException("Бронирование доступно только пользователю.");
-            if(slot<0||slot>=TrainingSchedule.Slots.Count||zones is <1 or >3||string.IsNullOrWhiteSpace(tenant)||tenant.Trim().Length>80)
+            if(slot<0||slot>=TrainingSchedule.Slots.Count||zones is <1 or >3||string.IsNullOrWhiteSpace(tenant)||tenant.Trim().Length>80||tenant.Any(char.IsControl))
                 throw new InvalidOperationException("Проверьте время, зоны и арендатора.");
+            var start=date.Date.Add(TrainingSchedule.Slots[slot].Start.ToTimeSpan());
+            if(start<=TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow,"Ekaterinburg Standard Time"))throw new InvalidOperationException("Сеанс уже начался.");
             using var c=Open();
-            using var q=Cmd(c,"SELECT public.hockey_create_booking(@id,@a,@d,@s,@z,@t)",("id",Guid.NewGuid()),("a",actor.Id),("d",DateOnly.FromDateTime(date)),("s",slot),("z",zones),("t",tenant));
+            using var q=Cmd(c,"SELECT public.hockey_create_booking(@id,@a,@d,@s,@z,@t)",("id",Guid.NewGuid()),("a",actor.Id),("d",DateOnly.FromDateTime(date)),("s",slot),("z",zones),("t",tenant.Trim()));
             q.ExecuteNonQuery();
         }
         internal IReadOnlyList<HockeyOrder> Orders(string login, bool ownOnly=false)
@@ -113,6 +119,8 @@ namespace LP_PopovD_App
                (actor.Role=="manager"&&(action is not ("confirm" or "cancel") || price.HasValue)) ||
                (actor.Role=="administrator"&&action is not ("edit" or "cancel" or "delete")))
                 throw new InvalidOperationException("Недостаточно прав для операции.");
+            if(action=="edit"&&(string.IsNullOrWhiteSpace(tenant)||tenant.Trim().Length>80||tenant.Any(char.IsControl)))throw new InvalidOperationException("Введите арендатора (1–80 символов).");
+            if(price.HasValue&&(price.Value<0||price.Value>9999999999.99m||decimal.Round(price.Value,2)!=price.Value))throw new InvalidOperationException("Цена должна быть неотрицательной и содержать не более двух знаков после запятой.");
             using var c=Open();
             using var q=Cmd(c,"SELECT public.hockey_change_booking(@a,@id,@action,@tenant,@price)",("a",actor.Id),("id",id),("action",action));
             q.Parameters.Add("tenant",NpgsqlDbType.Text).Value=(object?)tenant??DBNull.Value;

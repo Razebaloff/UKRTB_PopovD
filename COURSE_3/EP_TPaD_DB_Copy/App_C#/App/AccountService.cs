@@ -16,7 +16,8 @@ namespace LP_PopovD_App
         internal RegistrationProfile Validated()
         {
             var profile = new RegistrationProfile(Last.Trim(), First.Trim(), Middle.Trim());
-            if (profile.Last.Length is < 1 or > 100 || profile.First.Length is < 1 or > 100 || profile.Middle.Length > 100)
+            if (profile.Last.Length is < 1 or > 100 || profile.First.Length is < 1 or > 100 || profile.Middle.Length > 100 ||
+                new[] { profile.Last, profile.First, profile.Middle }.Any(v => v.Any(char.IsControl)))
                 throw new InvalidOperationException("Введите фамилию и имя (до 100 символов); отчество необязательно.");
             return profile;
         }
@@ -329,6 +330,8 @@ namespace LP_PopovD_App
 
         internal async Task RequestRegistrationAsync(string login, string password, string email, RegistrationProfile profile)
         {
+            var issue = AuthInputRules.Validate(true, login, password, email);
+            if (issue.Field >= 0) throw new InvalidOperationException(issue.Message);
             profile = profile.Validated();
             if (await database.ExistsAsync(login, email))
                 throw new InvalidOperationException("Логин или электронная почта уже зарегистрированы.");
@@ -351,6 +354,8 @@ namespace LP_PopovD_App
 
         internal async Task RequestLoginAsync(string login, string password)
         {
+            var issue = AuthInputRules.Validate(false, login, password, "");
+            if (issue.Field >= 0) throw new InvalidOperationException(issue.Message);
             string? email = await database.VerifyLoginAsync(login, password);
             if (email == null)
                 throw new InvalidOperationException("Неверный логин или пароль.");
