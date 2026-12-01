@@ -18,6 +18,10 @@ public sealed class Enemy
     public float PoisonDps { get; set; }
     public float AttackTimer { get; set; }
     public float AbilityTimer { get; set; } = 3;
+    public float WalkPhase { get; set; }
+    public float AttackAnimation { get; set; }
+    public float HitFlash { get; set; }
+    public float Facing { get; set; } = 1;
     public bool Removed { get; set; }
     public bool Alive => !Removed && Health > 0;
 }
@@ -31,6 +35,8 @@ public sealed class Tower
     public int Level { get; set; } = 1;
     public int Branch { get; set; } = -1;
     public int Skill { get; set; }
+    public TargetPriority Priority { get; set; }
+    public float AttackAnimation { get; set; }
     public int Spent { get; set; }
     public float Cooldown { get; set; }
     public float Respawn { get; set; }
@@ -56,6 +62,10 @@ public sealed class Ally
     public float Cooldown { get; set; }
     public float Life { get; set; } = float.PositiveInfinity;
     public float Stun { get; set; }
+    public float WalkPhase { get; set; }
+    public float AttackAnimation { get; set; }
+    public float HitFlash { get; set; }
+    public float Facing { get; set; } = 1;
     public int? TargetId { get; set; }
     public bool Alive => Health > 0 && Life > 0;
     public float Range => Hero ? Archetype switch { 0 => 130, 2 => 115, _ => 34 } : 28;
