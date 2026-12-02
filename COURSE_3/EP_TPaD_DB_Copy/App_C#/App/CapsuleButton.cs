@@ -15,6 +15,7 @@ namespace LP_PopovD_App
         private Size crackSize;
         private float lastCrackAmount;
         private float crackLengthFactor=1f;
+        [System.ComponentModel.Browsable(false), System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         internal float CrackLengthFactor
         {
             get=>crackLengthFactor;

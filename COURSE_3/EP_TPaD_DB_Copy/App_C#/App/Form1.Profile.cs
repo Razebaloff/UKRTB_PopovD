@@ -143,7 +143,7 @@ namespace LP_PopovD_App
             finally{graphics.Restore(state);}
         }
         private bool ProfileChanged=>profileOriginal.Length==profileFields.Length&&
-            !profileOriginal.SequenceEqual(profileFields.Select(field=>field.Value),StringComparer.Ordinal);
+            !profileOriginal.SequenceEqual(profileFields.Select(input=>input.Value),StringComparer.Ordinal);
         private void UpdateProfileEditCaption()
         {
             if(profileSave==null)return;

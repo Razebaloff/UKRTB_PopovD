@@ -18,6 +18,7 @@ namespace LP_PopovD_App
         private static readonly RectangleF BookButton = new(1220, 795, 326, 55);
         private readonly CultureInfo russian = CultureInfo.GetCultureInfo("ru-RU");
         private readonly HockeyRepository bookings = new();
+        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         internal string? Login { get; set; }
         internal void ResetSession()
         {
