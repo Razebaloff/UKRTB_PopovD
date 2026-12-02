@@ -120,9 +120,9 @@ namespace LP_PopovD_App
                 if(Busy||screen!=AppScreen.Menu)return;
                 switch(action)
                 {
-                    case ProfileMenuAction.Profile: _=NavigateAsync(AppScreen.Profile,Center(profileButton));break;
-                    case ProfileMenuAction.Account: _=NavigateAsync(AppScreen.Account,Center(profileButton));break;
-                    case ProfileMenuAction.SwitchAccount: _=NavigateAsync(AppScreen.SwitchAccount,Center(profileButton));break;
+                    case ProfileMenuAction.Profile: _=RunAnimatedButtonActionAsync(profileButton,AppScreen.Profile);break;
+                    case ProfileMenuAction.Account: _=RunAnimatedButtonActionAsync(profileButton,AppScreen.Account);break;
+                    case ProfileMenuAction.SwitchAccount: _=RunAnimatedButtonActionAsync(profileButton,AppScreen.SwitchAccount);break;
                 }
             };
             loginInput.ValueChanged += CredentialsChanged;
@@ -369,17 +369,22 @@ namespace LP_PopovD_App
 
         private async void HandleAnimatedButtonClick(object? sender, EventArgs e)
         {
-            if (sender is not Button button || Busy || surfaces == null) return;
+            if(sender is Button button)await RunAnimatedButtonActionAsync(button);
+        }
+
+        private async Task RunAnimatedButtonActionAsync(Button button,AppScreen? forcedTarget=null)
+        {
+            if(Busy||surfaces==null||!button.Enabled)return;
             preparingAction = true;
             SceneSurfaceCache cache = surfaces;
             try
             {
-                AppScreen? target = button == entryButton ? AppScreen.Login :
+                AppScreen? target = forcedTarget ?? (button == entryButton ? AppScreen.Login :
                     button == registrationButton ? AppScreen.Registration :
                     button == entryScheduleButton || button == scheduleButton || (button == rentButton && IsOrdinaryUser) ? AppScreen.Schedule :
                     button == informationButton ? AppScreen.Information :
                     button == savedAccountsButton ? AppScreen.SwitchAccount :
-                    button == backButton ? BackTarget : null;
+                    button == backButton ? BackTarget : null);
                 if (target.HasValue) await cache.GetAsync(new(target.Value));
                 if (button == submitButton && screen == AppScreen.Login)
                 {
@@ -999,7 +1004,15 @@ namespace LP_PopovD_App
                 before = null;
             }
             catch (OperationCanceledException) { }
-            catch (Exception error) { ShowRenderError(error, cache); ShowScreenControls(); }
+            catch (Exception error)
+            {
+                if(cache==surfaces&&!IsDisposed&&!Disposing)
+                {
+                    if(ProfileSceneDrawing.IsSection(screen))SetProfileMessage(HockeyRepository.Error(error));
+                    else MessageBox.Show(this,HockeyRepository.Error(error),"Переход",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                    ShowScreenControls();Invalidate(true);
+                }
+            }
             finally { before?.Dispose(); if (cache == surfaces) preparingAction = false; }
         }
 

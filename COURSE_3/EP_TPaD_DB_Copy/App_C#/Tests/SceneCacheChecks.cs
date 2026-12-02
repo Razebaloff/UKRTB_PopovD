@@ -28,7 +28,7 @@ try
         List<Task<Bitmap?>> pending = new();
         lock (renderGate)
         {
-            foreach (AppScreen screen in new[] { AppScreen.Entry, AppScreen.Login, AppScreen.Registration, AppScreen.Menu })
+            foreach (AppScreen screen in new[] { AppScreen.Entry, AppScreen.Login, AppScreen.Registration, AppScreen.Menu, AppScreen.Profile, AppScreen.Account, AppScreen.SwitchAccount })
                 pending.Add(cache.GetAsync(new(screen)));
             cache.Dispose();
             cache.Dispose();
@@ -57,6 +57,11 @@ try
         Check(ReferenceEquals(first, second), "Один ключ должен использовать одну задачу.");
         Bitmap? image = await first;
         Check(image?.Size == new Size(160, 90), "Действующий кэш должен продолжать рисовать кадры.");
+        foreach(var screen in new[]{AppScreen.Profile,AppScreen.Account,AppScreen.SwitchAccount})
+        {
+            Bitmap? section=await live.GetAsync(new(screen));
+            Check(section?.Size==new Size(160,90),"Встроенный экран должен иметь корректную поверхность: "+screen);
+        }
     }
     using (SceneSurfaceCache invalid = new(Size.Empty))
     {

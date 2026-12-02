@@ -14,7 +14,8 @@ namespace LP_PopovD_App
         }
         internal void LoadAccounts(IReadOnlyList<SavedDeviceAccount> accounts,long? currentId)
         {
-            DroppedDown=false;current=currentId;
+            if(IsHandleCreated&&DroppedDown)DroppedDown=false;
+            current=currentId;
             BeginUpdate();
             try
             {
@@ -45,6 +46,7 @@ namespace LP_PopovD_App
             string label=e.Index>=0&&e.Index<Items.Count&&Items[e.Index] is SavedDeviceAccount a
                 ?a.Login+(a.Id==current?" — текущий":""):"Нет сохранённых аккаунтов";
             var b=Rectangle.Inflate(e.Bounds,-8,0);
+            if(b.Width<=0||b.Height<=0)return;
             TextRenderer.DrawText(e.Graphics,label,Font,b,ForeColor,TextFormatFlags.VerticalCenter|TextFormatFlags.Left|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
             e.DrawFocusRectangle();
         }

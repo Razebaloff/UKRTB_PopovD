@@ -12,14 +12,13 @@ namespace LP_PopovD_App
         internal static readonly RectangleF SelectorBounds=new(505,340,590,66);
         internal static readonly RectangleF SwitchBounds=new(555,458,490,58);
         internal static readonly RectangleF AddBounds=new(555,535,490,58);
-        internal static readonly RectangleF MessageBounds=new(235,669,1130,31);
+        internal static readonly RectangleF MessageBounds=new(285,665,1030,27);
         internal static RectangleF FieldBounds(int row)=>new(590,280+row*79,575,55);
         internal static bool IsSection(AppScreen screen)=>screen is AppScreen.Profile or AppScreen.Account or AppScreen.SwitchAccount;
         internal static string Heading(AppScreen screen)=>screen switch
         {AppScreen.Profile=>"ПРОФИЛЬ",AppScreen.Account=>"АККАУНТ",_=>"СМЕНИТЬ АККАУНТ"};
         internal static void Draw(Graphics g,AppScreen screen,bool includeControls)
         {
-            using var panel=JerseyDrawing.Capsule(new RectangleF(260,188,1080,505));
             using var body=new LinearGradientBrush(new RectangleF(260,188,1080,505),
                 Color.FromArgb(248,19,45,65),Color.FromArgb(248,12,34,57),90);
             using var border=new Pen(Color.FromArgb(166,198,219,232),2);

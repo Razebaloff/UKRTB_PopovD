@@ -19,6 +19,7 @@
     <PackageReference Include="PDFsharp-GDI" Version="6.2.4" />
     <Compile Include="../App/HockeyModels.cs" />
     <Compile Include="../App/HockeyRepository.cs" />
+    <Compile Include="../App/PhoneNumberRules.cs" />
     <Compile Include="../App/OrdersForm.cs" />
     <Compile Include="../App/OrderQuery.cs" />
     <Compile Include="../App/OrderPriceInput.cs" />
