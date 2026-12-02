@@ -19,6 +19,8 @@ namespace LP_PopovD_App
         private readonly Stopwatch transitionClock = new(), stickClock = Stopwatch.StartNew(),
             successClock = new();
         private readonly System.Windows.Forms.Timer transitionTimer, successTimer;
+        private readonly System.Windows.Forms.Timer sessionWatch=new(){Interval=10000};
+        private bool checkingSession;
         private AnimationFramePulse? stickPulse;
         private readonly StickAnimationState stickAnimation = new();
         private readonly LoginFlowState loginFlow = new();
@@ -116,6 +118,7 @@ namespace LP_PopovD_App
                 Controls.Add(control);
             }
             InitializeProfileSections();
+            sessionWatch.Tick+=async (_,_)=>await CheckSessionOnTimerAsync();
             foreach (Control control in Controls)
                 if (control is Button button && control!=profileButton) button.Click += HandleAnimatedButtonClick;
             profileButton.ActionRequested+=action=>
@@ -163,6 +166,7 @@ namespace LP_PopovD_App
                     screen=AppScreen.Menu;
                 }
                 shown=true;
+                sessionWatch.Start();
                 LayoutSceneControls();
                 await LoadSceneAsync();
                 if(!IsDisposed&&!Disposing&&deviceSessions.Warning is string warning)
@@ -404,11 +408,12 @@ namespace LP_PopovD_App
 
         private async Task RunAnimatedButtonActionAsync(Button button,AppScreen? forcedTarget=null)
         {
-            if(Busy||surfaces==null||!button.Enabled)return;
+            if(Busy||surfaces==null||!button.Enabled||checkingSession)return;
             preparingAction = true;
             SceneSurfaceCache cache = surfaces;
             try
             {
+                if(!await CheckCurrentSessionAsync())return;
                 AppScreen? target = forcedTarget ?? (button == entryButton ? AppScreen.Login :
                     button == loginSavedAccountsButton ? AppScreen.SwitchAccount :
                     button == registrationButton ? AppScreen.RegistrationProfile :
@@ -1613,6 +1618,7 @@ namespace LP_PopovD_App
         {
             base.OnFormClosing(e);
             if (e.Cancel) return;
+            sessionWatch.Stop();sessionWatch.Dispose();
             transitionTimer.Stop();StopStickPulse();successTimer.Stop();
             DropTransition();CancelLoginAnimation();
             loginEffects?.Dispose();loginEffects=null;

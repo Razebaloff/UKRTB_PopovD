@@ -10,7 +10,7 @@ using MimeKit;
 
 namespace LP_PopovD_App
 {
-    internal enum EmailCodePurpose { Registration, Login }
+    internal enum EmailCodePurpose { Registration, Login, PasswordChange }
 
     internal sealed record RegistrationProfile(string Last, string First, string Middle,string Phone="")
     {
@@ -152,7 +152,7 @@ namespace LP_PopovD_App
                 throw new InvalidOperationException("Для регистрации по телефону выполните Task21-Profile_contact.sql в PostgreSQL.");
         }
 
-        internal async Task InsertAsync(string login, string email, byte[] salt, byte[] hash, int iterations, RegistrationProfile profile)
+        internal async Task InsertAsync(string login, string email, byte[] salt, byte[] hash, int iterations, RegistrationProfile profile,bool verifiedPhone=false)
         {
             profile = profile.Validated();
             await using DbConnection db = await OpenAsync();
@@ -189,6 +189,20 @@ namespace LP_PopovD_App
                     Bind(save, "middle", profile.Middle);
                     Bind(save, "phone",PhoneNumberRules.NormalizeRussian(profile.Phone));
                     await save.ExecuteNonQueryAsync();
+                    if(verifiedPhone)
+                    {
+                        await using DbCommand check=db.CreateCommand();
+                        check.Transaction=transaction;
+                        check.CommandText="SELECT to_regprocedure('public.hockey_mark_registration_phone(bigint,text)') IS NOT NULL";
+                        if(await check.ExecuteScalarAsync() is true)
+                        {
+                            await using DbCommand mark=db.CreateCommand();
+                            mark.Transaction=transaction;
+                            mark.CommandText="SELECT public.hockey_mark_registration_phone(@id,@phone)";
+                            Bind(mark,"id",id);Bind(mark,"phone",profile.Phone);
+                            await mark.ExecuteNonQueryAsync();
+                        }
+                    }
                 }
                 await transaction.CommitAsync();
             }
@@ -204,14 +218,14 @@ namespace LP_PopovD_App
     internal static class HockeyVerificationSms
     {
         private static readonly HttpClient client=new(){Timeout=TimeSpan.FromSeconds(15)};
-        internal static async Task SendAsync(string phone,string code)
+        internal static async Task SendAsync(string phone,string code,EmailCodePurpose purpose=EmailCodePurpose.Registration)
         {
             string key=Environment.GetEnvironmentVariable("HOCKEY_SMS_API_ID")??"";
             if(string.IsNullOrWhiteSpace(key))
                 throw new InvalidOperationException("SMS не настроены. Укажите HOCKEY_SMS_API_ID.");
             string to=PhoneNumberRules.NormalizeRussian(phone)[1..];
             var fields=new Dictionary<string,string>{{"api_id",key},{"to",to},
-                {"msg","Код регистрации Территория хоккея: "+code},{"json","1"}};
+                {"msg",(purpose==EmailCodePurpose.PasswordChange?"Код смены пароля":"Код регистрации")+" Территория хоккея: "+code},{"json","1"}};
             string? sender=Environment.GetEnvironmentVariable("HOCKEY_SMS_SENDER");
             if(!string.IsNullOrWhiteSpace(sender))fields["from"]=sender;
             try
@@ -261,7 +275,7 @@ namespace LP_PopovD_App
             message.Subject = "Территория хоккея — код подтверждения";
             message.Body = new TextPart("plain")
             {
-                Text = $"Код для {(purpose == EmailCodePurpose.Registration ? "регистрации" : "входа")}: {code}\n" +
+                Text = $"Код для {(purpose == EmailCodePurpose.Registration ? "регистрации" : purpose==EmailCodePurpose.PasswordChange?"смены пароля":"входа")}: {code}\n" +
                        "Он действует 10 минут. Никому его не сообщайте.\n" +
                        "Если запрос сделали не вы, проигнорируйте письмо."
             };
@@ -475,7 +489,7 @@ namespace LP_PopovD_App
             PendingCode entry = Confirm(code, EmailCodePurpose.Registration);
             await database.InsertAsync(entry.Login, entry.Email,
                 entry.PasswordSalt!, entry.PasswordHash!, entry.Iterations,
-                entry.Profile ?? throw new InvalidOperationException("Сначала заполните профиль."));
+                entry.Profile ?? throw new InvalidOperationException("Сначала заполните профиль."),verifiedPhone:!demoCodeMode);
             Reset();
             // После успешной регистрации разрешаем немедленно запросить
             // ОТДЕЛЬНЫЙ код для первого входа в созданную учётную запись.

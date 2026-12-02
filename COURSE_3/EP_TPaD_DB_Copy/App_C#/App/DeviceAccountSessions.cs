@@ -10,6 +10,7 @@ namespace LP_PopovD_App
         public override string ToString()=>Login;
     }
     internal sealed record AccountDetails(long Id,string Login,string Email,string Role,DateTime RegisteredUtc);
+    internal sealed record PasswordRecoveryContacts(string Email,string VerifiedPhone);
 
     // A session is an opaque 256-bit bearer token, not a stored login/password.
     // PostgreSQL receives only SHA-256(token). Local storage is scoped to the
@@ -307,6 +308,65 @@ namespace LP_PopovD_App
             }
             finally{operations.Release();}
         }
+        internal bool HasSavedSession(long id)=>vault.Entries.Any(e=>e.Id==id);
+
+        internal async Task<PasswordRecoveryContacts> RecoveryContactsAsync(long accountId)
+        {
+            await operations.WaitAsync();
+            try
+            {
+                var entry=vault.Entries.FirstOrDefault(e=>e.Id==accountId)
+                    ??throw new InvalidOperationException("Для смены пароля войдите заново.");
+                await using var c=await OpenAsync();
+                await using(var check=Command(c,"SELECT to_regprocedure('public.hockey_password_contacts(bigint,uuid,bytea)') IS NOT NULL"))
+                    if(await check.ExecuteScalarAsync() is not true)
+                        throw new InvalidOperationException("Выполните Task24-Password_change.sql в PostgreSQL.");
+                await using var cmd=Command(c,"SELECT * FROM public.hockey_password_contacts(@account,@device,@digest)",
+                    ("account",accountId),("device",vault.Device),("digest",SHA256.HashData(entry.Token)));
+                await using var r=await cmd.ExecuteReaderAsync();
+                if(!await r.ReadAsync())throw new InvalidOperationException("Сессия завершена. Войдите заново.");
+                return new(r.GetString(0),r.GetString(1));
+            }
+            finally{operations.Release();}
+        }
+
+        // A successful OTP challenge is verified by the trusted client before
+        // this call. The SQL function checks the same account/session/contact
+        // again, updates the password and revokes sessions in one transaction.
+        internal async Task ChangePasswordAsync(long accountId,string channel,string contact,string password,bool logoutAll)
+        {
+            if(password.Length is <8 or >128||string.IsNullOrWhiteSpace(password))
+                throw new InvalidOperationException("Пароль должен содержать от 8 до 128 символов.");
+            var credential=await Task.Run(()=>HockeyUserDatabase.HashPassword(password));
+            await operations.WaitAsync();
+            try
+            {
+                var entry=vault.Entries.FirstOrDefault(e=>e.Id==accountId)
+                    ??throw new InvalidOperationException("Сессия завершена. Войдите заново.");
+                await using(var c=await OpenAsync())
+                await using(var cmd=Command(c,"SELECT public.hockey_change_password(@account,@device,@digest,@channel,@contact,@salt,@hash,@iterations,@keep)",
+                    ("account",accountId),("device",vault.Device),("digest",SHA256.HashData(entry.Token)),
+                    ("channel",channel),("contact",contact),("salt",credential.Salt),("hash",credential.Hash),
+                    ("iterations",credential.Iterations),("keep",!logoutAll)))
+                    await cmd.ExecuteNonQueryAsync();
+                if(logoutAll)
+                {
+                    var next=vault with{Entries=vault.Entries.Where(x=>x.Id!=accountId).ToList(),
+                        ActiveAccountId=vault.ActiveAccountId==accountId?null:vault.ActiveAccountId};
+                    try{await Task.Run(()=>Save(next));Warning=null;}
+                    catch(Exception error) when(error is IOException or UnauthorizedAccessException or CryptographicException)
+                    {Warning="Пароль изменён, серверные сессии завершены; локальное хранилище не обновилось.";}
+                    vault=next;CryptographicOperations.ZeroMemory(entry.Token);
+                }
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(credential.Salt);
+                CryptographicOperations.ZeroMemory(credential.Hash);
+                operations.Release();
+            }
+        }
+
         internal async Task<AccountDetails> DetailsAsync(long id)
         {
             await using var c=await OpenAsync();

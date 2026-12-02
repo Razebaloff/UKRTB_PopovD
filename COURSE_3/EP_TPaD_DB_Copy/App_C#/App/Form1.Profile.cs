@@ -193,6 +193,70 @@ namespace LP_PopovD_App
                 }
             }
         }
+        private async void OpenPasswordChange()
+        {
+            if(Busy||screen!=AppScreen.Account||authenticatedAccountId is not long id)return;
+            preparingAction=true;
+            bool logout=false;
+            try
+            {
+                var contacts=await deviceSessions.RecoveryContactsAsync(id);
+                if(IsDisposed||Disposing||authenticatedAccountId!=id)return;
+                using var dialog=new PasswordChangeForm(deviceSessions,id,contacts);
+                if(dialog.ShowDialog(this)==DialogResult.OK)
+                {
+                    logout=dialog.LogoutAll;
+                    if(!logout)SetProfileMessage("Пароль изменён. Другие устройства отключены.");
+                }
+            }
+            catch(Exception error){if(!IsDisposed&&!Disposing)SetProfileMessage(HockeyRepository.Error(error));}
+            finally{preparingAction=false;}
+            if(logout&&!IsDisposed&&!Disposing)await ReturnAfterRevocationAsync();
+        }
+
+        private async Task CheckSessionOnTimerAsync()
+        {
+            if(Busy||checkingSession||IsDisposed||Disposing)return;
+            try{await CheckCurrentSessionAsync();}
+            catch(Exception error){System.Diagnostics.Trace.WriteLine("Session check: "+error.GetType().Name);}
+        }
+
+        private async Task<bool> CheckCurrentSessionAsync()
+        {
+            if(authenticatedAccountId is not long id||!deviceSessions.HasSavedSession(id))return true;
+            if(checkingSession)return false;
+            checkingSession=true;
+            try
+            {
+                var actor=await deviceSessions.ResolveAsync(id);
+                if(IsDisposed||Disposing||authenticatedAccountId!=id)return false;
+                if(actor!=null)return true;
+                await ReturnAfterRevocationAsync();
+                return false;
+            }
+            catch(Exception error)
+            {
+                // A failed network request is not a revoked session. Do not
+                // permit a new protected action until the connection recovers.
+                System.Diagnostics.Trace.WriteLine("Session validation: "+error.GetType().Name);
+                if(preparingAction&&!IsDisposed&&!Disposing)
+                    MessageBox.Show(this,HockeyRepository.Error(error),"Проверка сессии",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                return false;
+            }
+            finally{checkingSession=false;}
+        }
+
+        private async Task ReturnAfterRevocationAsync()
+        {
+            authenticatedAccountId=null;authenticatedLogin=null;authenticatedRole=null;
+            foreach(Form child in OwnedForms)child.Close();
+            CancelButtonAnimation();DropTransition();CancelLoginAnimation();
+            scheduleBoard.ResetSession();ClearValues();ClearProfileSections();accounts.Reset();loginFlow.Reset();
+            screen=AppScreen.Entry;sceneCache=null;loading=true;
+            HideScreenControls();LayoutSceneControls();
+            await LoadSceneAsync();
+        }
+
         private async void SwitchSelectedAccount()
         {
             if(Busy||screen!=AppScreen.SwitchAccount||!accountSelector.CanSwitch||
