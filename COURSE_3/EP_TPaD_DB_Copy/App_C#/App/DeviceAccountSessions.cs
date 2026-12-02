@@ -17,16 +17,22 @@ namespace LP_PopovD_App
     internal sealed class DeviceAccountSessions
     {
         private sealed record Entry(long Id,string Login,byte[] Token);
-        private sealed record Vault(Guid Device,List<Entry> Entries);
+        // V1 stored accounts in insertion order, but had no active account.
+        // V2 distinguishes normal shutdown from an explicit sign-out.
+        private sealed record Vault(Guid Device,List<Entry> Entries,long? ActiveAccountId=null,int Version=1);
+        private const int CurrentVersion=2;
         private readonly string path,connection;
         private readonly byte[] entropy;
         private readonly SemaphoreSlim operations=new(1,1);
         private Vault vault;
         private const int MaxAccounts=32;
         internal string? Warning{get;private set;}
-        internal DeviceAccountSessions()
+        internal DeviceAccountSessions():this(null,null) { }
+
+        // Separate path and connection are also used by isolated persistence tests.
+        internal DeviceAccountSessions(string? filePath,string? connectionString)
         {
-            string cs=Environment.GetEnvironmentVariable("HOCKEY_DB_CONNECTION")??"";
+            string cs=connectionString??Environment.GetEnvironmentVariable("HOCKEY_DB_CONNECTION")??"";
             string scope="unconfigured";
             try
             {
@@ -40,16 +46,30 @@ namespace LP_PopovD_App
             catch(ArgumentException){cs="";}
             connection=cs;
             entropy=SHA256.HashData(Encoding.UTF8.GetBytes("TerritoryHockey/device-sessions/v1/"+scope));
-            path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            path=filePath??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "TerritoryHockey","sessions-"+Convert.ToHexString(entropy.AsSpan(0,12))+".dat");
             vault=Load();
         }
         internal IReadOnlyList<SavedDeviceAccount> Accounts=>vault.Entries.Select(x=>new SavedDeviceAccount(x.Id,x.Login)).ToArray();
+        internal long? ActiveAccountId=>vault.ActiveAccountId;
+        private static Vault Empty()=>new(Guid.NewGuid(),new(),null,CurrentVersion);
+        private static bool ValidRole(string role)=>role is "user" or "manager" or "administrator";
+
+        private static string FailureMessage(Exception error,string action)=>error switch
+        {
+            PostgresException {SqlState:"42883" or "42P01"}=>"Выполните Task19-Device_sessions.sql в PostgreSQL.",
+            PostgresException {SqlState:"42501"}=>"Недостаточно прав для сессий (SQLSTATE 42501). Проверьте права hockey_runtime и Task19.",
+            PostgresException p=>action+" PostgreSQL (SQLSTATE "+p.SqlState+").",
+            NpgsqlException=>action+" Проверьте подключение к PostgreSQL.",
+            CryptographicException=>action+" Windows не удалось обработать защищённое хранилище DPAPI.",
+            IOException or UnauthorizedAccessException=>action+" Проверьте доступ к папке %LOCALAPPDATA%\\TerritoryHockey.",
+            _=>action+" Повторите вход или обратитесь к администратору."
+        };
         private Vault Load()
         {
             try
             {
-                if(!File.Exists(path))return new(Guid.NewGuid(),new());
+                if(!File.Exists(path))return Empty();
                 if(new FileInfo(path).Length>128*1024)throw new InvalidDataException();
                 byte[] raw=ProtectedData.Unprotect(File.ReadAllBytes(path),entropy,DataProtectionScope.CurrentUser);
                 try
@@ -57,16 +77,20 @@ namespace LP_PopovD_App
                     var state=JsonSerializer.Deserialize<Vault>(raw);
                     if(state==null||state.Device==Guid.Empty||state.Entries==null||state.Entries.Count>MaxAccounts||
                         state.Entries.Any(e=>e==null||e.Id<=0||string.IsNullOrWhiteSpace(e.Login)||e.Login.Length>64||e.Token?.Length!=32)||
-                        state.Entries.Select(e=>e.Id).Distinct().Count()!=state.Entries.Count)
+                        state.Entries.Select(e=>e.Id).Distinct().Count()!=state.Entries.Count||
+                        state.Version<0||state.Version>CurrentVersion)
                         throw new InvalidDataException();
-                    return state;
+                    // Missing version in old JSON may deserialize to 0 or the default 1.
+                    long? active=state.Version<CurrentVersion?state.Entries.FirstOrDefault()?.Id:state.ActiveAccountId;
+                    if(active.HasValue&&!state.Entries.Any(e=>e.Id==active.Value))active=null;
+                    return state with{ActiveAccountId=active,Version=CurrentVersion};
                 }
                 finally{CryptographicOperations.ZeroMemory(raw);}
             }
             catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or CryptographicException or JsonException)
             {
                 Warning="Не удалось прочитать защищённые сессии. Войдите заново.";
-                return new(Guid.NewGuid(),new());
+                return Empty();
             }
         }
         private void Save(Vault state)
@@ -128,16 +152,16 @@ namespace LP_PopovD_App
                 issued=true;
                 var old=vault.Entries.FirstOrDefault(e=>e.Id==actor.Id);
                 var next=new Vault(vault.Device,new[]{new Entry(actor.Id,actor.Login,token)}
-                    .Concat(vault.Entries.Where(e=>e.Id!=actor.Id)).ToList());
+                    .Concat(vault.Entries.Where(e=>e.Id!=actor.Id)).ToList(),actor.Id,CurrentVersion);
                 await Task.Run(()=>Save(next));
                 vault=next;stored=true;Warning=null;
                 if(old!=null)CryptographicOperations.ZeroMemory(old.Token);
             }
             catch(Exception error)
             {
-                Warning=error is PostgresException {SqlState:"42883" or "42P01"}
-                    ?"Для сохранения входа выполните Task19-Device_sessions.sql в PostgreSQL."
-                    :"Не удалось сохранить вход на устройстве. Текущий вход выполнен.";
+                Warning=FailureMessage(error,"Не удалось сохранить вход на устройстве.")+" Текущий вход выполнен.";
+                System.Diagnostics.Trace.WriteLine("Device session save: "+error.GetType().Name+
+                    (error is PostgresException pg?" SQLSTATE "+pg.SqlState:""));
                 if(issued&&!stored)
                     try{await RevokeRemoteAsync(vault.Device,token);}catch(Exception e){System.Diagnostics.Trace.WriteLine(e.GetType().Name);}
             }
@@ -164,9 +188,14 @@ namespace LP_PopovD_App
                     if(await r.ReadAsync()&&r.GetInt64(0)==entry.Id)
                         actor=new(r.GetInt64(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetString(5),r.GetString(6));
                 }
-                if(actor!=null)return actor;
+                if(actor!=null)
+                {
+                    if(!ValidRole(actor.Role))throw new InvalidOperationException("Недопустимая роль учётной записи.");
+                    return actor;
+                }
                 // Invalid/revoked session is never accepted just because its login is stored.
-                var next=new Vault(vault.Device,vault.Entries.Where(x=>x.Id!=accountId).ToList());
+                var next=vault with{Entries=vault.Entries.Where(x=>x.Id!=accountId).ToList(),
+                    ActiveAccountId=vault.ActiveAccountId==accountId?null:vault.ActiveAccountId};
                 try{await Task.Run(()=>Save(next));}catch(Exception e) when(e is IOException or UnauthorizedAccessException or CryptographicException)
                 {Warning="Сессия недействительна; не удалось обновить локальный список.";}
                 vault=next;CryptographicOperations.ZeroMemory(entry.Token);
@@ -175,14 +204,76 @@ namespace LP_PopovD_App
             finally{operations.Release();}
         }
 
+        // Call only after ResolveAsync returned the selected account.
+        // Persist before the main menu is opened so Stop Debugging does not lose selection.
+        internal async Task<bool> SetActiveAsync(long accountId)
+        {
+            await operations.WaitAsync();
+            try
+            {
+                var entry=vault.Entries.FirstOrDefault(e=>e.Id==accountId);
+                if(entry==null)return false;
+                var next=vault with{ActiveAccountId=accountId,Version=CurrentVersion,
+                    Entries=new[]{entry}.Concat(vault.Entries.Where(e=>e.Id!=accountId)).ToList()};
+                try
+                {
+                    await Task.Run(()=>Save(next));vault=next;Warning=null;return true;
+                }
+                catch(Exception error) when(error is IOException or UnauthorizedAccessException or CryptographicException)
+                {
+                    Warning=FailureMessage(error,"Не удалось сохранить выбранный аккаунт.");
+                    return false;
+                }
+            }
+            finally{operations.Release();}
+        }
+
+        internal async Task<HockeyActor?> RestoreActiveAsync()
+        {
+            long? id=ActiveAccountId;
+            if(id==null)return null;
+            try
+            {
+                var actor=await ResolveAsync(id.Value);
+                if(actor==null)
+                {
+                    Warning="Предыдущая сессия завершена. Выберите сохранённый аккаунт или войдите заново.";
+                    return null;
+                }
+                if((actor.Role is "manager" or "administrator")&&
+                    (string.IsNullOrWhiteSpace(actor.Last)||string.IsNullOrWhiteSpace(actor.First)))
+                {
+                    Warning="Служебный профиль не заполнен. Выполните обычный вход.";
+                    return null;
+                }
+                // V1 migration is persisted only after server-side validation.
+                await SetActiveAsync(actor.Id);
+                return actor;
+            }
+            catch(Exception error)
+            {
+                // A network or permission failure is not proof of revocation.
+                // Keep all saved accounts and permit a manual retry later.
+                Warning=FailureMessage(error,"Не удалось восстановить вход.");
+                System.Diagnostics.Trace.WriteLine("Device session restore: "+error.GetType().Name+
+                    (error is PostgresException pg?" SQLSTATE "+pg.SqlState:""));
+                return null;
+            }
+        }
+
         internal async Task<string?> SignOutAsync(long accountId)
         {
             await operations.WaitAsync();
             try
             {
                 var entry=vault.Entries.FirstOrDefault(x=>x.Id==accountId);
-                if(entry==null)return null;
-                var next=new Vault(vault.Device,vault.Entries.Where(x=>x.Id!=accountId).ToList());
+                var next=vault with{Entries=vault.Entries.Where(x=>x.Id!=accountId).ToList(),
+                    ActiveAccountId=null,Version=CurrentVersion};
+                if(entry==null)
+                {
+                    if(vault.ActiveAccountId==null)return null;
+                    await Task.Run(()=>Save(next));vault=next;return null;
+                }
                 bool remote=false,local=false;
                 try{await RevokeRemoteAsync(vault.Device,entry.Token);remote=true;}
                 catch(Exception e){System.Diagnostics.Trace.WriteLine("Session revoke: "+e.GetType().Name);}

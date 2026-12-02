@@ -71,6 +71,7 @@ internal static class WinFormsChecks
             checks += VerificationRevealChecks.Run();
             checks += VisualFeedbackChecks.Run();
             checks += ProfileDialogs();
+            checks += DeviceSessionPersistence();
             string reportPath=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".pdf");
             try
             {
@@ -172,6 +173,52 @@ internal static class WinFormsChecks
         if(back.Top-reach<=panel.Bottom || back.Top-reach<=save.Bottom || back.Bottom+reach>800)
             throw new InvalidOperationException("Profile back cracks overlap contents or canvas edge.");
         return 15;
+    }
+
+    private static int DeviceSessionPersistence()
+    {
+        // Real DPAPI and filesystem, synthetic account records only. No database or production vault.
+        Assembly app=typeof(Form1).Assembly;
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
+        Type type=app.GetType("LP_PopovD_App.DeviceAccountSessions",true)!;
+        Type entry=type.GetNestedType("Entry",BindingFlags.NonPublic)!;
+        Type vault=type.GetNestedType("Vault",BindingFlags.NonPublic)!;
+        string folder=Path.Combine(Path.GetTempPath(),"hockey-session-test-"+Guid.NewGuid().ToString("N"));
+        string path=Path.Combine(folder,"sessions.dat");
+        string cs="Host=localhost;Port=5432;Database=hockey_test;Username=test";
+        object Make()=>Activator.CreateInstance(type,flags,null,new object?[]{path,cs},CultureInfo.InvariantCulture)!;
+        object NewEntry(long id,string login)=>Activator.CreateInstance(entry,flags,null,new object[]{id,login,System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)},CultureInfo.InvariantCulture)!;
+        var entries=(System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(entry))!;
+        entries.Add(NewEntry(1,"test-user"));entries.Add(NewEntry(2,"test-manager"));entries.Add(NewEntry(3,"test-admin"));
+        object State(long? id,int version)=>Activator.CreateInstance(vault,flags,null,new object?[]{Guid.NewGuid(),entries,id,version},CultureInfo.InvariantCulture)!;
+        var save=type.GetMethod("Save",flags)!;
+        var active=type.GetProperty("ActiveAccountId",flags)!;
+        var accounts=type.GetProperty("Accounts",flags)!;
+        int Count(object store)=>((System.Collections.IEnumerable)accounts.GetValue(store)!).Cast<object>().Count();
+        try
+        {
+            object first=Make();
+            save.Invoke(first,new[]{State(1,2)});
+            object restarted=Make();
+            if((long?)active.GetValue(restarted)!=1||Count(restarted)!=3)throw new InvalidOperationException("Restart lost active account or saved list.");
+            var activate=(Task<bool>)type.GetMethod("SetActiveAsync",flags)!.Invoke(restarted,new object[]{2L})!;
+            if(!activate.GetAwaiter().GetResult())throw new InvalidOperationException("Could not save active selection.");
+            object switched=Make();
+            if((long?)active.GetValue(switched)!=2||Count(switched)!=3)throw new InvalidOperationException("Switch did not persist.");
+            save.Invoke(switched,new[]{State(null,2)});
+            object signedOut=Make();
+            if(active.GetValue(signedOut)!=null||Count(signedOut)!=3)throw new InvalidOperationException("Explicit logout state must not auto-activate another account.");
+            save.Invoke(signedOut,new[]{State(null,1)});
+            object legacy=Make();
+            if((long?)active.GetValue(legacy)!=1||Count(legacy)!=3)throw new InvalidOperationException("Legacy session migration failed.");
+            byte[] encrypted=File.ReadAllBytes(path);
+            if(System.Text.Encoding.UTF8.GetString(encrypted).Contains("test-user"))throw new InvalidOperationException("Plaintext login in session vault.");
+            File.WriteAllBytes(path,new byte[]{1,2,3,4});
+            object corrupt=Make();
+            if(active.GetValue(corrupt)!=null||Count(corrupt)!=0)throw new InvalidOperationException("Corrupt vault restored an account.");
+            return 5;
+        }
+        finally{if(Directory.Exists(folder))Directory.Delete(folder,true);}
     }
 
     private static IEnumerable<Control> Descendants(Control root)

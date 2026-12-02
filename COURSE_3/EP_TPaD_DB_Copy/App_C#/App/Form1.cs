@@ -146,9 +146,31 @@ namespace LP_PopovD_App
         protected override async void OnShown(EventArgs e)
         {
             base.OnShown(e);
-            shown = true;
+            // While restoring the session, resize events must not load Entry
+            // and expose its controls before the authenticated screen is known.
             SetFullScreen(true);
-            await LoadSceneAsync();
+            try
+            {
+                var actor=await deviceSessions.RestoreActiveAsync();
+                if(IsDisposed||Disposing)return;
+                if(actor!=null)
+                {
+                    ApplyActor(actor);
+                    screen=AppScreen.Menu;
+                }
+                shown=true;
+                LayoutSceneControls();
+                await LoadSceneAsync();
+                if(!IsDisposed&&!Disposing&&deviceSessions.Warning is string warning)
+                    MessageBox.Show(this,warning,"Сохранённый вход",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            }
+            catch(Exception error)
+            {
+                if(IsDisposed||Disposing)return;
+                shown=true;
+                MessageBox.Show(this,HockeyRepository.Error(error),"Запуск приложения",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                await LoadSceneAsync();
+            }
         }
 
         protected override void OnResize(EventArgs e)
@@ -199,6 +221,7 @@ namespace LP_PopovD_App
                 RefreshInputFabric();
                 ShowScreenControls();
                 if (screen == AppScreen.Entry) entryButton.Focus();
+                else if(screen==AppScreen.Menu)rentButton.Focus();
                 else if (focusCodeAfterTransition && codeInput.Visible)
                 {
                     codeInput.FocusInput();
@@ -1090,6 +1113,15 @@ namespace LP_PopovD_App
             }
         }
 
+        private async Task SaveVerifiedDeviceLoginAsync(HockeyActor actor)
+        {
+            // Complete the encrypted disk write before starting the success
+            // animation, independently of the "remember login" checkbox.
+            await deviceSessions.RememberVerifiedAsync(actor);
+            if(!IsDisposed&&!Disposing&&deviceSessions.Warning is string warning)
+                MessageBox.Show(this,warning,"Сохранение входа",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }
+
         private async Task SubmitAuthAsync()
         {
             if (Busy || surfaces == null || screen is not (AppScreen.Login or AppScreen.Registration)) return;
@@ -1149,7 +1181,7 @@ namespace LP_PopovD_App
                         var actor=await Task.Run(()=>new HockeyRepository().Actor(verifiedLogin));
                         if(cache!=surfaces||IsDisposed||Disposing)return;
                         successActor=actor;
-                        await deviceSessions.RememberVerifiedAsync(actor);
+                        await SaveVerifiedDeviceLoginAsync(actor);
                         if(cache!=surfaces||IsDisposed||Disposing)return;
                         await StartSuccessAnimation(cleanSurface, registration: true);
                     }
@@ -1199,7 +1231,7 @@ namespace LP_PopovD_App
                     {
                         throw new InvalidOperationException(HockeyRepository.Error(error), error);
                     }
-                    await deviceSessions.RememberVerifiedAsync(successActor!);
+                    await SaveVerifiedDeviceLoginAsync(successActor!);
                     if(cache!=surfaces||IsDisposed||Disposing)return;
                     await StartSuccessAnimation(cleanSurface, registration: false);
                 }

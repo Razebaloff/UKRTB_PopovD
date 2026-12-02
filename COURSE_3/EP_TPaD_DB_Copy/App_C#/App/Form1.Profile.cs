@@ -139,8 +139,14 @@ namespace LP_PopovD_App
                 if((actor.Role is "manager" or "administrator")&&(string.IsNullOrWhiteSpace(actor.Last)||string.IsNullOrWhiteSpace(actor.First)))
                 {
                     // Do not bypass the existing mandatory staff-profile policy.
-                    SetProfileMessage("Служебный профиль не заполнен. Обратитесь к администратору.");actor=null;return;
+                    SetProfileMessage("Служебный профиль не заполнен. Выполните обычный вход.");actor=null;return;
                 }
+                if(!await deviceSessions.SetActiveAsync(actor.Id))
+                {
+                    SetProfileMessage(deviceSessions.Warning??"Не удалось сохранить выбранный аккаунт.");
+                    actor=null;return;
+                }
+                if(IsDisposed||Disposing||cache!=surfaces||screen!=AppScreen.SwitchAccount){actor=null;return;}
             }
             catch(Exception e){actor=null;if(!IsDisposed&&!Disposing&&cache==surfaces)SetProfileMessage(HockeyRepository.Error(e));}
             finally
