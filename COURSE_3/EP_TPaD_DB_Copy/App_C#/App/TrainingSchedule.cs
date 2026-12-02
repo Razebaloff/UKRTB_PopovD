@@ -34,20 +34,15 @@ namespace LP_PopovD_App
         internal static string Status(DateTime date,int slot,DateTime now,bool booked)
             =>EndAt(date,slot)<=now?"ПРОШЛО":StartAt(date,slot)<=now?"ИДЁТ":booked?"БРОНЬ":"СВОБОДНО";
 
-        // The current week can have no upcoming slots late on Sunday.
-        internal static DateTime FirstFutureWeek(DateTime now)
-        {
-            DateTime monday=MondayOf(now);
-            return IsFuture(monday.AddDays(6),Slots.Count-1,now)?monday:monday.AddDays(7);
-        }
+        // Today's entire timetable remains visible, including completed slots.
+        // Earlier calendar days are hidden for clients; staff retain history.
+        internal static DateTime FirstFutureWeek(DateTime now)=>MondayOf(now);
         internal static int[] VisibleDays(DateTime monday,DateTime now,bool showHistory)
-            =>Enumerable.Range(0,7).Where(day=>showHistory||IsFuture(monday.AddDays(day),Slots.Count-1,now)).ToArray();
+            =>Enumerable.Range(0,7).Where(day=>showHistory||monday.AddDays(day).Date>=now.Date).ToArray();
         internal static int[] VisibleSlots(DateTime monday,DateTime now,bool showHistory)
-        {
-            var days=VisibleDays(monday,now,showHistory);
-            return Enumerable.Range(0,Slots.Count)
-                .Where(slot=>showHistory||days.Any(day=>IsFuture(monday.AddDays(day),slot,now))).ToArray();
-        }
+            =>VisibleDays(monday,now,showHistory).Length==0?Array.Empty<int>():Enumerable.Range(0,Slots.Count).ToArray();
+        internal static bool IsVisible(DateTime date,DateTime now,bool showHistory)
+            =>showHistory||date.Date>=now.Date;
         internal static DateTime MondayOf(DateTime day) =>
             day.Date.AddDays(-(((int)day.DayOfWeek + 6) % 7));
     }

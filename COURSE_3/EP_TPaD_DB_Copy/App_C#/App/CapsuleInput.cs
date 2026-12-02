@@ -42,6 +42,43 @@ namespace LP_PopovD_App
         internal bool IsReadOnly { get=>input.ReadOnly; set=>input.ReadOnly=value; }
         internal void FocusInput() => input.Focus();
 
+        internal void EnableRussianPhoneFormat()
+        {
+            bool formatting=false;
+            input.ImeMode=ImeMode.Disable;
+            input.KeyPress+=(_,e)=>
+            {
+                if(!char.IsControl(e.KeyChar)&&!char.IsAsciiDigit(e.KeyChar)&&e.KeyChar!='+')e.Handled=true;
+            };
+            input.KeyDown+=(_,e)=>
+            {
+                int caret=input.SelectionStart;
+                if(input.SelectionLength!=0)return;
+                // Deleting across an automatic separator must also delete a digit.
+                if(e.KeyCode==Keys.Back&&caret>1&&input.Text[caret-1]==' ')
+                {input.Select(caret-2,2);}
+                else if(e.KeyCode==Keys.Delete&&caret+1<input.TextLength&&input.Text[caret]==' ')
+                {input.Select(caret,2);}
+            };
+            input.TextChanged+=(_,_) =>
+            {
+                if(formatting)return;
+                string old=input.Text,formatted=PhoneNumberRules.FormatRussianPartial(old);
+                if(old==formatted)return;
+                int digitCount=old.Take(input.SelectionStart).Count(char.IsAsciiDigit);
+                formatting=true;
+                try
+                {
+                    input.Text=formatted;
+                    int caret=0,seen=0;
+                    while(caret<formatted.Length&&seen<digitCount)
+                    {if(char.IsAsciiDigit(formatted[caret]))seen++;caret++;}
+                    input.SelectionStart=caret;input.SelectionLength=0;
+                }
+                finally{formatting=false;}
+            };
+        }
+
         internal CapsuleInput(string name, string placeholder, bool password = false, int maxLength = 64)
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint |

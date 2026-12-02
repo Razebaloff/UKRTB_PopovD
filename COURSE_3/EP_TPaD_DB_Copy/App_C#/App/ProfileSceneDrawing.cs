@@ -27,11 +27,11 @@ namespace LP_PopovD_App
             RectangleF field=FieldBounds(row,account);
             return new(field.X-250,field.Y,240,field.Height);
         }
-        internal static RectangleF BackBounds(AppScreen screen)=>screen==AppScreen.Profile
+        internal static RectangleF BackBounds(AppScreen screen)=>screen is AppScreen.Profile or AppScreen.RegistrationProfile
             ?new RectangleF(690,720,220,52):RinkDrawing.MenuBackBounds;
-        internal static bool IsSection(AppScreen screen)=>screen is AppScreen.Profile or AppScreen.Account or AppScreen.SwitchAccount;
+        internal static bool IsSection(AppScreen screen)=>screen is AppScreen.Profile or AppScreen.Account or AppScreen.SwitchAccount or AppScreen.RegistrationProfile;
         internal static string Heading(AppScreen screen)=>screen switch
-        {AppScreen.Profile=>"ПРОФИЛЬ",AppScreen.Account=>"АККАУНТ",_=>"СМЕНИТЬ АККАУНТ"};
+        {AppScreen.Profile=>"ПРОФИЛЬ",AppScreen.RegistrationProfile=>"РЕГИСТРАЦИЯ — ПРОФИЛЬ",AppScreen.Account=>"АККАУНТ",_=>"СМЕНИТЬ АККАУНТ"};
         internal static void Draw(Graphics g,AppScreen screen,bool includeControls)
         {
             using var body=new LinearGradientBrush(PanelBounds,
@@ -66,7 +66,7 @@ namespace LP_PopovD_App
             }
             else
             {
-                string[] labels=screen==AppScreen.Profile?ProfileLabels:AccountLabels;
+                string[] labels=screen==AppScreen.Account?AccountLabels:ProfileLabels;
                 for(int i=0;i<labels.Length;i++)
                 {
                     bool account=screen==AppScreen.Account;
@@ -74,8 +74,8 @@ namespace LP_PopovD_App
                     g.DrawString(labels[i],labelFont,pale,LabelBounds(i,account),left);
                     Field(g,b);
                 }
-                if(screen==AppScreen.Profile&&includeControls)
-                    JerseyDrawing.DrawCapsule(g,SaveBounds,"СОХРАНИТЬ",true);
+                if((screen is AppScreen.Profile or AppScreen.RegistrationProfile)&&includeControls)
+                    JerseyDrawing.DrawCapsule(g,SaveBounds,screen==AppScreen.RegistrationProfile?"ПРОДОЛЖИТЬ":"СОХРАНИТЬ",true);
             }
             if(includeControls)JerseyDrawing.DrawCapsule(g,BackBounds(screen),"НАЗАД",false);
         }

@@ -111,6 +111,7 @@ namespace LP_PopovD_App
                 case AppScreen.Information:
                     HeaderDrawing.Draw(g, viewport, includeSticks);
                     break;
+                case AppScreen.RegistrationProfile:
                 case AppScreen.Profile:
                 case AppScreen.Account:
                 case AppScreen.SwitchAccount:

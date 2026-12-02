@@ -4,7 +4,8 @@ namespace LP_PopovD_App
 {
     public partial class Form1
     {
-        private CapsuleInput[] profileFields=null!,accountFields=null!;
+        private CapsuleInput[] profileFields=null!,accountFields=null!,registrationFields=null!;
+        private CapsuleButton registrationContinue=null!;
         private CapsuleButton profileSave=null!,switchSelected=null!,addOtherAccount=null!,terminateSelectedAccount=null!;
         private DeviceAccountSelector accountSelector=null!;
         private AppScreen switchReturnScreen=AppScreen.Entry;
@@ -14,6 +15,10 @@ namespace LP_PopovD_App
         {
             profileFields=ProfileSceneDrawing.ProfileLabels.Select((label,i)=>new CapsuleInput(label,
                 i==3?"+7 900 123-45-67":label,maxLength:i==3?40:100)).ToArray();
+            registrationFields=ProfileSceneDrawing.ProfileLabels.Select((label,i)=>new CapsuleInput(label,
+                i==3?"+7 XXX XXX XX XX":label,maxLength:i==3?32:100)).ToArray();
+            registrationFields[3].EnableRussianPhoneFormat();
+            registrationContinue=new CapsuleButton{Text="ПРОДОЛЖИТЬ",Primary=true,AccessibleName="Продолжить регистрацию"};
             accountFields=ProfileSceneDrawing.AccountLabels.Select((label,i)=>new CapsuleInput(label,"Не указан",
                 maxLength:i==1?254:64){IsReadOnly=true}).ToArray();
             profileSave=new CapsuleButton{Text="СОХРАНИТЬ",Primary=true,AccessibleName="Сохранить профиль"};
@@ -25,24 +30,25 @@ namespace LP_PopovD_App
             foreach(Control control in ProfileControls())
             {control.Visible=false;Controls.Add(control);}
         }
-        private IEnumerable<Control> ProfileControls()=>profileFields.Cast<Control>().Concat(accountFields)
-            .Concat(new Control[]{profileSave,accountSelector,switchSelected,addOtherAccount,terminateSelectedAccount});
+        private IEnumerable<Control> ProfileControls()=>profileFields.Cast<Control>().Concat(accountFields).Concat(registrationFields)
+            .Concat(new Control[]{profileSave,registrationContinue,accountSelector,switchSelected,addOtherAccount,terminateSelectedAccount});
         private Control[] SectionTabOrder()=>screen switch
         {
             AppScreen.Profile=>profileFields.Cast<Control>().Append(profileSave).Append(backButton).ToArray(),
+            AppScreen.RegistrationProfile=>registrationFields.Cast<Control>().Append(registrationContinue).Append(backButton).ToArray(),
             AppScreen.Account=>accountFields.Cast<Control>().Append(backButton).ToArray(),
             _=>new Control[]{accountSelector,switchSelected,addOtherAccount,terminateSelectedAccount,backButton}
         };
         private void LayoutProfileSections(float scale)
         {
             if(profileFields==null)return;
-            foreach(var fields in new[]{profileFields,accountFields})
+            foreach(var fields in new[]{profileFields,accountFields,registrationFields})
                 for(int i=0;i<fields.Length;i++)
                 {
                     var b=ProfileSceneDrawing.FieldBounds(i,ReferenceEquals(fields,accountFields));
                     fields[i].SceneBounds=b;fields[i].SetScale(scale);fields[i].Bounds=ToPixels(b);
                 }
-            foreach(var pair in new[]{(profileSave,ProfileSceneDrawing.SaveBounds),(switchSelected,ProfileSceneDrawing.SwitchBounds),(addOtherAccount,ProfileSceneDrawing.AddBounds),(terminateSelectedAccount,ProfileSceneDrawing.TerminateBounds)})
+            foreach(var pair in new[]{(profileSave,ProfileSceneDrawing.SaveBounds),(registrationContinue,ProfileSceneDrawing.SaveBounds),(switchSelected,ProfileSceneDrawing.SwitchBounds),(addOtherAccount,ProfileSceneDrawing.AddBounds),(terminateSelectedAccount,ProfileSceneDrawing.TerminateBounds)})
             {pair.Item1.SetScale(scale);pair.Item1.Bounds=ToPixels(pair.Item2);}
             accountSelector.SetScale(scale);
             var selector=ToPixels(ProfileSceneDrawing.SelectorBounds);
@@ -55,21 +61,39 @@ namespace LP_PopovD_App
             foreach(var field in profileFields)field.Visible=screen==AppScreen.Profile;
             foreach(var field in accountFields)field.Visible=screen==AppScreen.Account;
             profileSave.Visible=screen==AppScreen.Profile;
+            foreach(var field in registrationFields)field.Visible=screen==AppScreen.RegistrationProfile;
+            registrationContinue.Visible=screen==AppScreen.RegistrationProfile;
             accountSelector.Visible=switchSelected.Visible=addOtherAccount.Visible=terminateSelectedAccount.Visible=screen==AppScreen.SwitchAccount;
             UpdateAccountActions();
         }
         private void ClearProfileSections()
         {
-            foreach(var field in profileFields.Concat(accountFields))field.Value="";
+            foreach(var field in profileFields.Concat(accountFields).Concat(registrationFields))field.Value="";
             accountSelector.LoadAccounts(Array.Empty<SavedDeviceAccount>(),null);
             profileMessage="";
+        }
+        private void RestoreRegistrationDraft(RegistrationProfile draft)
+        {
+            registrationFields[0].Value=draft.Last;registrationFields[1].Value=draft.First;
+            registrationFields[2].Value=draft.Middle;registrationFields[3].Value=PhoneNumberRules.FormatRussianPartial(draft.Phone);
+        }
+        private async void ContinueRegistrationProfile()
+        {
+            if(Busy||screen!=AppScreen.RegistrationProfile)return;
+            try
+            {
+                registrationProfile=new RegistrationProfile(registrationFields[0].Value,registrationFields[1].Value,
+                    registrationFields[2].Value,PhoneNumberRules.NormalizeRussian(registrationFields[3].Value)).Validated();
+                await NavigateAsync(AppScreen.Registration,Center(registrationContinue));
+            }
+            catch(Exception error){if(!IsDisposed&&!Disposing)SetProfileMessage(HockeyRepository.Error(error));}
         }
         private void SetSectionActor(HockeyActor actor)
         {
             profileFields[0].Value=actor.Last;profileFields[1].Value=actor.First;
-            profileFields[2].Value=actor.Middle;profileFields[3].Value=actor.Phone;
+            profileFields[2].Value=actor.Middle;profileFields[3].Value=PhoneNumberRules.Display(actor.Phone);
             accountFields[0].Value=actor.Login;accountFields[1].Value=actor.Email;
-            accountFields[2].Value=actor.Phone;
+            accountFields[2].Value=PhoneNumberRules.Display(actor.Phone);
         }
         private void ReloadAccountSelector()
         {
@@ -116,7 +140,7 @@ namespace LP_PopovD_App
                 phone=PhoneNumberRules.Normalize(phone);
                 await Task.Run(()=>new HockeyRepository().Profile(login,last,first,middle,role,phone));
                 if(IsDisposed||Disposing||cache!=surfaces||id!=authenticatedAccountId||screen!=AppScreen.Profile)return;
-                profileFields[3].Value=phone;
+                profileFields[3].Value=PhoneNumberRules.Display(phone);
                 SetProfileMessage("Профиль сохранён.");
             }
             catch(Exception e){if(!IsDisposed&&!Disposing&&cache==surfaces)SetProfileMessage(HockeyRepository.Error(e));}

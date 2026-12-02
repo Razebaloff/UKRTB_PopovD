@@ -63,6 +63,8 @@ namespace LP_PopovD_App
         private AppScreen BackTarget => screen switch
         {
             AppScreen.Menu => AppScreen.Entry,
+            AppScreen.Registration => AppScreen.RegistrationProfile,
+            AppScreen.RegistrationProfile => AppScreen.Entry,
             AppScreen.Information or AppScreen.Profile or AppScreen.Account => AppScreen.Menu,
             AppScreen.SwitchAccount => switchReturnScreen,
             AppScreen.Schedule => scheduleReturnScreen,
@@ -245,7 +247,7 @@ namespace LP_PopovD_App
         {
             SceneSurfaceKey[] keys = { new(AppScreen.Login), new(AppScreen.Login, true),
                 new(AppScreen.Login, true, true), new(AppScreen.Registration),
-                new(AppScreen.Registration, true), new(AppScreen.Registration, true, true),
+                new(AppScreen.Registration, true), new(AppScreen.Registration, true, true), new(AppScreen.RegistrationProfile),
                 new(AppScreen.Menu), new(AppScreen.Entry), new(AppScreen.Profile), new(AppScreen.Account), new(AppScreen.SwitchAccount) };
             try
             {
@@ -409,7 +411,7 @@ namespace LP_PopovD_App
             {
                 AppScreen? target = forcedTarget ?? (button == entryButton ? AppScreen.Login :
                     button == loginSavedAccountsButton ? AppScreen.SwitchAccount :
-                    button == registrationButton ? AppScreen.Registration :
+                    button == registrationButton ? AppScreen.RegistrationProfile :
                     button == entryScheduleButton || button == scheduleButton || (button == rentButton && IsOrdinaryUser) ? AppScreen.Schedule :
                     button == informationButton ? AppScreen.Information :
                     button == backButton ? BackTarget : null);
@@ -447,6 +449,7 @@ namespace LP_PopovD_App
                 if (target.HasValue) action = () => _ = NavigateAsync(target.Value, Center(button));
                 else if (button == submitButton) action = () => _ = SubmitAuthAsync();
                 else if (button == profileSave) action = SaveProfileSection;
+                else if (button == registrationContinue) action = ContinueRegistrationProfile;
                 else if (button == switchSelected) action = SwitchSelectedAccount;
                 else if (button == addOtherAccount) action = AddOtherAccount;
                 else if (button == terminateSelectedAccount) action = TerminateSelectedAccount;
@@ -671,7 +674,7 @@ namespace LP_PopovD_App
             // вокруг таблицы: занимает именно клиентскую область формы.
             scheduleBoard.Bounds = ClientRectangle;
             submitButton.Text = registration
-                ? (accounts.RegistrationCodeRequested ? "ЗАРЕГИСТРИРОВАТЬСЯ" : "ПРИСЛАТЬ КОД НА ЭЛ. ПОЧТУ")
+                ? (accounts.RegistrationCodeRequested ? "ЗАРЕГИСТРИРОВАТЬСЯ" : "ПРИСЛАТЬ КОД В SMS")
                 : loginFlow.CodeRequested ? "ВОЙТИ" : "ПРИСЛАТЬ КОД НА ЭЛ. ПОЧТУ";
             submitButton.AccessibleName = submitButton.Text;
             submitButton.SetScale(scale);
@@ -688,7 +691,7 @@ namespace LP_PopovD_App
             backButton.Text = screen == AppScreen.Menu ? "КО ВХОДУ" : "НАЗАД";
             backButton.AccessibleName = backButton.Text;
             submitButton.Bounds = ToPixels(registration ? JerseyDrawing.SubmitBounds : JerseyDrawing.LoginSubmitBounds);
-            backButton.CrackLengthFactor=screen==AppScreen.Profile?.45f:1f;
+            backButton.CrackLengthFactor=screen is AppScreen.Profile or AppScreen.RegistrationProfile?.45f:1f;
             backButton.Bounds = screen == AppScreen.Schedule
                 ? new Rectangle(
                     Math.Max(12, (int)(ClientSize.Width * .03125f)),
@@ -743,7 +746,7 @@ namespace LP_PopovD_App
             ConfigureTabNavigation();
             // Enter на кнопке вызывает именно выбранную Tab кнопку.
             // В формах авторизации Enter в TextBox выполняет Submit.
-            AcceptButton = auth ? submitButton : screen==AppScreen.Profile?profileSave:screen==AppScreen.SwitchAccount?switchSelected:null;
+            AcceptButton = auth ? submitButton : screen==AppScreen.RegistrationProfile?registrationContinue:screen==AppScreen.Profile?profileSave:screen==AppScreen.SwitchAccount?switchSelected:null;
         }
 
         private void ConfigureTabNavigation()
@@ -818,7 +821,7 @@ namespace LP_PopovD_App
                 { scheduleBoard, backButton },
             AppScreen.Information => new Control[]
                 { mapButton, siteButton, backButton },
-            AppScreen.Profile or AppScreen.Account or AppScreen.SwitchAccount => SectionTabOrder(),
+            AppScreen.Profile or AppScreen.Account or AppScreen.SwitchAccount or AppScreen.RegistrationProfile => SectionTabOrder(),
             AppScreen.Registration when accounts.RegistrationCodeRequested => new Control[]
                 { loginInput, passwordInput, emailInput, codeInput, submitButton, backButton },
             AppScreen.Registration => new Control[]
@@ -969,14 +972,10 @@ namespace LP_PopovD_App
             {
                 Bitmap? next = await cache.GetAsync(new(target));
                 if (next == null || cache != surfaces || IsDisposed || Disposing) return;
-                if (target == AppScreen.Registration)
-                {
-                    using var profile = new RegistrationProfileForm();
-                    if (profile.ShowDialog(this) != DialogResult.OK || profile.Profile == null) return;
-                    if (cache != surfaces || IsDisposed || Disposing) return;
-                    registrationProfile = profile.Profile;
-                }
-                else registrationProfile = null;
+                if(target==AppScreen.Registration&&registrationProfile==null)
+                    throw new InvalidOperationException("Сначала заполните профиль.");
+                if(target!=AppScreen.Registration&&target!=AppScreen.RegistrationProfile)
+                    registrationProfile=null;
                 HockeyActor? sectionActor=null;
                 if(target is AppScreen.Profile or AppScreen.Account)
                 {
@@ -1015,6 +1014,8 @@ namespace LP_PopovD_App
                 HideScreenControls();
                 if(switchActor!=null)ApplyActor(switchActor);
                 ClearProfileSections();
+                if(target==AppScreen.RegistrationProfile&&registrationProfile is { } draft)
+                    RestoreRegistrationDraft(draft);
                 if(sectionActor!=null)SetSectionActor(sectionActor);
                 if(target==AppScreen.SwitchAccount)
                 {
@@ -1096,6 +1097,7 @@ namespace LP_PopovD_App
             if (screen == AppScreen.Entry) entryButton.Focus();
             else if (screen == AppScreen.Menu) (focusInformationOnReturn ? informationButton : rentButton).Focus();
             else if (screen == AppScreen.Information) mapButton.Focus();
+            else if(screen==AppScreen.RegistrationProfile)registrationFields[0].FocusInput();
             else if(screen==AppScreen.Profile)profileFields[0].FocusInput();
             else if(screen==AppScreen.Account)accountFields[0].FocusInput();
             else if(screen==AppScreen.SwitchAccount)accountSelector.Focus();
@@ -1182,21 +1184,21 @@ namespace LP_PopovD_App
                 {
                     if (!accounts.RegistrationCodeRequested)
                     {
-                        // Реальное подтверждение адреса электронной почты.
+                        // Registration verifies the phone by SMS; login continues to use email.
                         Bitmap? next = await cache.GetAsync(new(AppScreen.Registration, true));
                         Bitmap? cleanSurface = await cache.GetAsync(new(AppScreen.Registration, true, true));
                         if (next == null || cleanSurface == null || cache != surfaces || IsDisposed || Disposing) return;
-                        authStatus = "Отправляем код подтверждения…";
+                        authStatus = "Отправляем SMS-код…";
                         Invalidate(true);
                         await accounts.RequestRegistrationAsync(
                             loginInput.Value.Trim(), passwordInput.Value, emailInput.Value.Trim(),
                             registrationProfile ?? throw new InvalidOperationException("Сначала заполните профиль. Вернитесь к началу регистрации."));
-                        authStatus = LocalDemoVerification ? "ДЕМО: введите любой непустой код." : "Код отправлен на электронную почту.";
+                        authStatus = LocalDemoVerification ? "ДЕМО: введите любой непустой код." : "SMS-код отправлен на телефон.";
                         BeginVerificationReveal(next, cleanSurface, registration: true);
                     }
                     else if (string.IsNullOrWhiteSpace(codeInput.Value))
                     {
-                        authStatus = LocalDemoVerification ? "ДЕМО: введите любой непустой код." : "Введите код подтверждения из письма.";
+                        authStatus = LocalDemoVerification ? "ДЕМО: введите любой непустой код." : "Введите код из SMS.";
                         codeInput.FocusInput();
                         Invalidate(true);
                     }

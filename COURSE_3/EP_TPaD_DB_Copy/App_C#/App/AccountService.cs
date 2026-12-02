@@ -11,11 +11,11 @@ namespace LP_PopovD_App
 {
     internal enum EmailCodePurpose { Registration, Login }
 
-    internal sealed record RegistrationProfile(string Last, string First, string Middle)
+    internal sealed record RegistrationProfile(string Last, string First, string Middle,string Phone="")
     {
         internal RegistrationProfile Validated()
         {
-            var profile = new RegistrationProfile(Last.Trim(), First.Trim(), Middle.Trim());
+            var profile = new RegistrationProfile(Last.Trim(), First.Trim(), Middle.Trim(),Phone.Trim());
             if (profile.Last.Length is < 1 or > 100 || profile.First.Length is < 1 or > 100 || profile.Middle.Length > 100 ||
                 new[] { profile.Last, profile.First, profile.Middle }.Any(v => v.Any(char.IsControl)))
                 throw new InvalidOperationException("Введите фамилию и имя (до 100 символов); отчество необязательно.");
@@ -73,7 +73,8 @@ namespace LP_PopovD_App
                         RegisteredUtc TEXT NOT NULL,
                         LastName TEXT NOT NULL,
                         FirstName TEXT NOT NULL,
-                        MiddleName TEXT NOT NULL
+                        MiddleName TEXT NOT NULL,
+                        Phone TEXT NOT NULL
                     );
                     """;
                 await init.ExecuteNonQueryAsync();
@@ -140,6 +141,16 @@ namespace LP_PopovD_App
             finally { CryptographicOperations.ZeroMemory(calculated); }
         }
 
+        internal async Task EnsureRegistrationContactAsync()
+        {
+            if(sqlite)return;
+            await using DbConnection db=await OpenAsync();
+            await using DbCommand command=db.CreateCommand();
+            command.CommandText="SELECT to_regprocedure('public.hockey_save_profile_contact(bigint,text,text,text,text,text)') IS NOT NULL";
+            if(await command.ExecuteScalarAsync() is not true)
+                throw new InvalidOperationException("Для регистрации по телефону выполните Task21-Profile_contact.sql в PostgreSQL.");
+        }
+
         internal async Task InsertAsync(string login, string email, byte[] salt, byte[] hash, int iterations, RegistrationProfile profile)
         {
             profile = profile.Validated();
@@ -147,7 +158,7 @@ namespace LP_PopovD_App
             await using DbTransaction transaction = await db.BeginTransactionAsync();
             await using DbCommand command = db.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = sqlite ? "INSERT INTO Users(Login, Email, PasswordSalt, PasswordHash, PasswordIterations, RegisteredUtc, LastName, FirstName, MiddleName) VALUES (@login, @email, @salt, @hash, @iterations, @time, @last, @first, @middle)" :
+            command.CommandText = sqlite ? "INSERT INTO Users(Login, Email, PasswordSalt, PasswordHash, PasswordIterations, RegisteredUtc, LastName, FirstName, MiddleName, Phone) VALUES (@login, @email, @salt, @hash, @iterations, @time, @last, @first, @middle, @phone)" :
                 "INSERT INTO public.hockey_account(login,email,password_salt,password_hash,password_iterations) VALUES (@login,@email,@salt,@hash,@iterations) RETURNING id_account";
             Bind(command, "login", login.Trim());
             Bind(command, "email", email.Trim());
@@ -162,6 +173,7 @@ namespace LP_PopovD_App
                     Bind(command, "last", profile.Last);
                     Bind(command, "first", profile.First);
                     Bind(command, "middle", profile.Middle);
+                    Bind(command, "phone",PhoneNumberRules.NormalizeRussian(profile.Phone));
                     await command.ExecuteNonQueryAsync();
                 }
                 else
@@ -169,11 +181,12 @@ namespace LP_PopovD_App
                     long id = Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
                     await using DbCommand save = db.CreateCommand();
                     save.Transaction = transaction;
-                    save.CommandText = "SELECT public.hockey_save_profile(@id,@last,@first,@middle)";
+                    save.CommandText = "SELECT public.hockey_save_profile_contact(@id,@last,@first,@middle,@phone,'user')";
                     Bind(save, "id", id);
                     Bind(save, "last", profile.Last);
                     Bind(save, "first", profile.First);
                     Bind(save, "middle", profile.Middle);
+                    Bind(save, "phone",PhoneNumberRules.NormalizeRussian(profile.Phone));
                     await save.ExecuteNonQueryAsync();
                 }
                 await transaction.CommitAsync();
@@ -182,6 +195,39 @@ namespace LP_PopovD_App
             {
                 throw new InvalidOperationException("Логин или электронная почта уже зарегистрированы.", ex);
             }
+        }
+    }
+
+    // SMS.RU HTTPS POST, used by the trusted local deployment only. Never
+    // embed the API key in source code or include it in diagnostics.
+    internal static class HockeyVerificationSms
+    {
+        private static readonly HttpClient client=new(){Timeout=TimeSpan.FromSeconds(15)};
+        internal static async Task SendAsync(string phone,string code)
+        {
+            string key=Environment.GetEnvironmentVariable("HOCKEY_SMS_API_ID")??"";
+            if(string.IsNullOrWhiteSpace(key))
+                throw new InvalidOperationException("SMS не настроены. Укажите HOCKEY_SMS_API_ID.");
+            string to=PhoneNumberRules.NormalizeRussian(phone)[1..];
+            var fields=new Dictionary<string,string>{{"api_id",key},{"to",to},
+                {"msg","Код регистрации Территория хоккея: "+code},{"json","1"}};
+            string? sender=Environment.GetEnvironmentVariable("HOCKEY_SMS_SENDER");
+            if(!string.IsNullOrWhiteSpace(sender))fields["from"]=sender;
+            try
+            {
+                using var content=new FormUrlEncodedContent(fields);
+                using var response=await client.PostAsync("https://sms.ru/sms/send",content);
+                if(!response.IsSuccessStatusCode)
+                    throw new InvalidOperationException("SMS-сервис недоступен. Повторите попытку.");
+                using var json=System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                var root=json.RootElement;
+                if(!root.TryGetProperty("status_code",out var status)||!status.TryGetInt32(out int top)||top!=100||
+                   !root.TryGetProperty("sms",out var messages)||!messages.TryGetProperty(to,out var result)||
+                   !result.TryGetProperty("status_code",out var perPhone)||!perPhone.TryGetInt32(out int accepted)||accepted!=100)
+                    throw new InvalidOperationException("SMS-сервис не принял сообщение. Проверьте номер и настройки отправки.");
+            }
+            catch(Exception error) when(error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+            {throw new InvalidOperationException("Не удалось отправить SMS. Проверьте связь с SMS-сервисом.");}
         }
     }
 
@@ -281,7 +327,8 @@ namespace LP_PopovD_App
             bool demoCodeMode = DemoVerificationEnabled)
         {
             this.database = database ?? new HockeyUserDatabase();
-            this.deliver = deliver ?? HockeyVerificationMail.SendAsync;
+            this.deliver = deliver ?? ((destination,code,purpose)=>purpose==EmailCodePurpose.Registration
+                ?HockeyVerificationSms.SendAsync(destination,code):HockeyVerificationMail.SendAsync(destination,code,purpose));
             this.demoCodeMode = demoCodeMode;
         }
 
@@ -327,7 +374,7 @@ namespace LP_PopovD_App
 
             if (!demoCodeMode)
             {
-                try { await deliver(email, code!, purpose); }
+                try { await deliver(purpose==EmailCodePurpose.Registration?profile!.Phone:email, code!, purpose); }
                 catch { candidate.Clear(); throw; }
             }
 
@@ -346,7 +393,8 @@ namespace LP_PopovD_App
         {
             var issue = AuthInputRules.Validate(true, login, password, email);
             if (issue.Field >= 0) throw new InvalidOperationException(issue.Message);
-            profile = profile.Validated();
+            profile = profile.Validated() with {Phone=PhoneNumberRules.NormalizeRussian(profile.Phone)};
+            await database.EnsureRegistrationContactAsync();
             if (await database.ExistsAsync(login, email))
                 throw new InvalidOperationException("Логин или электронная почта уже зарегистрированы.");
             // PBKDF2 намеренно выполняется вне UI-потока.

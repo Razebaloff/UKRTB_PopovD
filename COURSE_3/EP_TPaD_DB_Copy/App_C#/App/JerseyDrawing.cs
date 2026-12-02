@@ -60,15 +60,15 @@ namespace LP_PopovD_App
             string[] prompts = registration
                 ? codeRequested
                     ? new[] { "ВВЕДИТЕ ЛОГИН", "ВВЕДИТЕ ПАРОЛЬ", "ВВЕДИТЕ ЭЛЕКТРОННУЮ ПОЧТУ",
-                        "ВВЕДИТЕ ЛЮБОЙ КОД" }
+                        "ВВЕДИТЕ КОД" }
                     : new[] { "ВВЕДИТЕ ЛОГИН", "ВВЕДИТЕ ПАРОЛЬ", "ВВЕДИТЕ ЭЛЕКТРОННУЮ ПОЧТУ" }
-                : codeRequested ? new[] { "ВВЕДИТЕ ЛОГИН", "ВВЕДИТЕ ПАРОЛЬ", "ВВЕДИТЕ ЛЮБОЙ КОД" }
+                : codeRequested ? new[] { "ВВЕДИТЕ ЛОГИН", "ВВЕДИТЕ ПАРОЛЬ", "ВВЕДИТЕ КОД" }
                 : new[] { "ВВЕДИТЕ ЛОГИН", "ВВЕДИТЕ ПАРОЛЬ" };
             for (int i = 0; i < inputs.Length; i++)
                 JerseyFieldDrawing.DrawCue(g, inputs[i], prompts[i]);
             if (!registration) RememberCheckDrawing.Draw(g, RememberBounds, false, false);
             DrawCapsule(g, registration ? SubmitBounds : LoginSubmitBounds,
-                registration ? (codeRequested ? "ЗАРЕГИСТРИРОВАТЬСЯ" : "ПРИСЛАТЬ КОД НА ЭЛ. ПОЧТУ")
+                registration ? (codeRequested ? "ЗАРЕГИСТРИРОВАТЬСЯ" : "ПРИСЛАТЬ КОД В SMS")
                     : codeRequested ? "ВОЙТИ" : "ПРИСЛАТЬ КОД НА ЭЛ. ПОЧТУ", true);
             DrawCapsule(g, BackBounds, "НАЗАД", false);
         }

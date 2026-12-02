@@ -2,6 +2,31 @@ namespace LP_PopovD_App
 {
     internal static class PhoneNumberRules
     {
+        internal static string FormatRussianPartial(string value)
+        {
+            string digits=new(value.Where(char.IsAsciiDigit).Take(11).ToArray());
+            if(digits.Length==0)return "";
+            // Russian trunk prefix 8 and country code 7 map to +7 immediately.
+            if(digits[0] is not ('7' or '8'))return value.Trim();
+            string national=digits[1..];
+            var result=new System.Text.StringBuilder("+7");
+            for(int i=0;i<national.Length;i++)
+            {
+                if(i is 0 or 3 or 6 or 8)result.Append(' ');
+                result.Append(national[i]);
+            }
+            return result.ToString();
+        }
+        internal static string NormalizeRussian(string value)
+        {
+            string normalized=Normalize(value);
+            if(normalized.Length!=12||!normalized.StartsWith("+7",StringComparison.Ordinal))
+                throw new InvalidOperationException("Введите номер в формате +7 XXX XXX XX XX (11 цифр).");
+            return normalized;
+        }
+        internal static string Display(string value)=>value.StartsWith("+7",StringComparison.Ordinal)&&value.Length==12
+            ?FormatRussianPartial(value):value;
+
         // Stored in international form. Blank is allowed for existing customers.
         // This is format validation, not proof of ownership.
         internal static string Normalize(string value)

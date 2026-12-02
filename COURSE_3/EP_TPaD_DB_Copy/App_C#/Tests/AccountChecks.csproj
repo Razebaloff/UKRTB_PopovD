@@ -13,5 +13,6 @@
     <Compile Include="AccountChecks.cs" />
     <Compile Include="../App/AccountService.cs" Link="AccountService.cs" />
     <Compile Include="../App/AuthInputRules.cs" Link="AuthInputRules.cs" />
+    <Compile Include="../App/PhoneNumberRules.cs" Link="PhoneNumberRules.cs" />
   </ItemGroup>
 </Project>
