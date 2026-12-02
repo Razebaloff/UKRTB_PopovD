@@ -102,7 +102,7 @@ internal static class WinFormsChecks
         using var profile=(Control)Make("ProfileMenuButton");
         Type profileType=profile.GetType();
         var buttons=profile.Controls.OfType<Button>().ToArray();
-        if(buttons.Length!=3||!buttons.Select(b=>b.Text).SequenceEqual(new[]{"Профиль","Аккаунт","Смена аккаунта"}))
+        if(buttons.Length!=3||!buttons.Select(b=>b.Text).SequenceEqual(new[]{"Профиль","Аккаунт","Сменить аккаунт"}))
             throw new InvalidOperationException("Missing inline profile action.");
         var expand=profileType.GetMethod("SetExpanded",flags)!;
         var expanded=profileType.GetProperty("Expanded",flags)!;
@@ -139,16 +139,22 @@ internal static class WinFormsChecks
         Array entries=Array.CreateInstance(saved,2);
         entries.SetValue(Make("SavedDeviceAccount",1L,"test-a"),0);
         entries.SetValue(Make("SavedDeviceAccount",2L,"test-b"),1);
-        using var chooser=(Form)Make("SwitchAccountForm",entries,(long?)1,null);
-        var list=Descendants(chooser).OfType<ListBox>().Single();
-        var select=Descendants(chooser).OfType<Button>().Single(b=>b.Text=="ПЕРЕКЛЮЧИТЬСЯ");
-        if(list.Items.Count!=2||select.Enabled)throw new InvalidOperationException("Current account must not be selectable.");
-        list.SelectedIndex=1;
-        if(!select.Enabled)throw new InvalidOperationException("Second account unavailable.");
-        using var details=(Form)Make("AccountDetailsForm",Make("AccountDetails",1L,"test-a","a@example.invalid","user",DateTime.UtcNow));
-        var fields=Descendants(details).OfType<TextBox>().ToArray();
-        if(fields.Length!=5||fields.Any(f=>!f.ReadOnly))throw new InvalidOperationException("Account details must be read only.");
-        return 11;
+        using var chooser=(ComboBox)Make("DeviceAccountSelector");
+        var chooserType=chooser.GetType();
+        chooserType.GetMethod("LoadAccounts",flags)!.Invoke(chooser,new object?[]{entries,1L});
+        var canSwitch=chooserType.GetProperty("CanSwitch",flags)!;
+        if(chooser.Items.Count!=2||(bool)canSwitch.GetValue(chooser)!)throw new InvalidOperationException("Current account must not be selectable.");
+        chooser.SelectedIndex=1;
+        if(!(bool)canSwitch.GetValue(chooser)!)throw new InvalidOperationException("Second account unavailable.");
+        using var field=(Control)Make("CapsuleInput","Логин","",false,64);
+        field.GetType().GetProperty("IsReadOnly",flags)!.SetValue(field,true);
+        if(!Descendants(field).OfType<TextBox>().Single().ReadOnly)throw new InvalidOperationException("Read-only account field.");
+        var rules=app.GetType("LP_PopovD_App.PhoneNumberRules",true)!.GetMethod("Normalize",flags|BindingFlags.Static)!;
+        if((string)rules.Invoke(null,new object[]{"8 (900) 123-45-67"})! != "+79001234567" ||
+           (string)rules.Invoke(null,new object[]{""})! != "")throw new InvalidOperationException("Phone normalization failed.");
+        try{rules.Invoke(null,new object[]{"123"});throw new InvalidOperationException("Invalid phone accepted.");}
+        catch(TargetInvocationException ex) when(ex.InnerException is InvalidOperationException){}
+        return 13;
     }
 
     private static IEnumerable<Control> Descendants(Control root)

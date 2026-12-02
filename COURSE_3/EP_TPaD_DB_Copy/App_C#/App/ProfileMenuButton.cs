@@ -18,8 +18,8 @@ namespace LP_PopovD_App
         internal ProfileMenuButton()
         {
             AccessibleName="Профиль";
-            AccessibleDescription="Наведите курсор или нажмите Enter. Внутри: Профиль, Аккаунт, Смена аккаунта. Стрелки выбирают пункт.";
-            actions=new[]{"Профиль","Аккаунт","Смена аккаунта"}.Select((caption,index)=>
+            AccessibleDescription="Наведите курсор или нажмите Enter. Внутри: Профиль, Аккаунт, Сменить аккаунт. Стрелки выбирают пункт.";
+            actions=new[]{"Профиль","Аккаунт","Сменить аккаунт"}.Select((caption,index)=>
             {
                 var button=new Button
                 {

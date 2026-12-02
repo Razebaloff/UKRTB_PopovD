@@ -27,15 +27,15 @@ namespace LP_PopovD_App
         }
         private static HockeyActor Actor(NpgsqlConnection c,string login)
         {
-            using var q=Cmd(c,"SELECT a.id_account,a.login,a.role,coalesce(h.last_name,''),coalesce(h.name,''),coalesce(h.middle_name,''),a.email FROM public.hockey_account a LEFT JOIN public.human h USING(id_human) WHERE lower(a.login)=lower(@login)",("login",login));
+            using var q=Cmd(c,"SELECT a.id_account,a.login,a.role,coalesce(h.last_name,''),coalesce(h.name,''),coalesce(h.middle_name,''),a.email,coalesce(a.phone,'') FROM public.hockey_account a LEFT JOIN public.human h USING(id_human) WHERE lower(a.login)=lower(@login)",("login",login));
             using var r=q.ExecuteReader();
             if(!r.Read()) throw new InvalidOperationException("Учётная запись не найдена.");
             string role=r.GetString(2);
             if(role is not ("user" or "manager" or "administrator"))
                 throw new InvalidOperationException("Недопустимая роль учётной записи. Обратитесь к системному администратору.");
-            return new(r.GetInt64(0),r.GetString(1),role,r.GetString(3),r.GetString(4),r.GetString(5),r.GetString(6));
+            return new(r.GetInt64(0),r.GetString(1),role,r.GetString(3),r.GetString(4),r.GetString(5),r.GetString(6)){Phone=r.GetString(7)};
         }
-        internal void Profile(string login,string last,string first,string middle,string? expectedRole=null)
+        internal void Profile(string login,string last,string first,string middle,string? expectedRole=null,string? phone=null)
         {
             last=last.Trim();first=first.Trim();middle=middle.Trim();
             if(last.Length is <1 or >100 || first.Length is <1 or >100 || middle.Length>100 ||
@@ -44,7 +44,10 @@ namespace LP_PopovD_App
             using var c=Open();
             var actor=Actor(c,login);
             if(expectedRole!=null && actor.Role!=expectedRole)throw new InvalidOperationException("Роль изменилась. Войдите заново.");
-            using var q=Cmd(c,"SELECT public.hockey_save_profile(@a,@l,@f,@m)",("a",actor.Id),("l",last),("f",first),("m",middle));
+            using var q=phone==null
+                ?Cmd(c,"SELECT public.hockey_save_profile(@a,@l,@f,@m)",("a",actor.Id),("l",last),("f",first),("m",middle))
+                :Cmd(c,"SELECT public.hockey_save_profile_contact(@a,@l,@f,@m,@p,@role)",("a",actor.Id),("l",last),("f",first),("m",middle),
+                    ("p",PhoneNumberRules.Normalize(phone)),("role",expectedRole??actor.Role));
             q.ExecuteNonQuery();
         }
         internal IReadOnlyList<TrainingBooking> Schedule(DateTime monday,string? login)

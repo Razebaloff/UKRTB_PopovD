@@ -39,6 +39,7 @@ namespace LP_PopovD_App
         internal event EventHandler? ValueChanged;
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         internal string Value { get => input.Text; set => input.Text = value; }
+        internal bool IsReadOnly { get=>input.ReadOnly; set=>input.ReadOnly=value; }
         internal void FocusInput() => input.Focus();
 
         internal CapsuleInput(string name, string placeholder, bool password = false, int maxLength = 64)

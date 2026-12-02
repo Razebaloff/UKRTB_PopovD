@@ -1,0 +1,163 @@
+using System.Drawing.Drawing2D;
+
+namespace LP_PopovD_App
+{
+    public partial class Form1
+    {
+        private CapsuleInput[] profileFields=null!,accountFields=null!;
+        private CapsuleButton profileSave=null!,switchSelected=null!,addOtherAccount=null!;
+        private DeviceAccountSelector accountSelector=null!;
+        private AppScreen switchReturnScreen=AppScreen.Entry;
+        private string profileMessage="";
+
+        private void InitializeProfileSections()
+        {
+            profileFields=ProfileSceneDrawing.ProfileLabels.Select((label,i)=>new CapsuleInput(label,
+                i==3?"+7 900 123-45-67":label,maxLength:i==3?40:100)).ToArray();
+            accountFields=ProfileSceneDrawing.AccountLabels.Select((label,i)=>new CapsuleInput(label,"Не указан",
+                maxLength:i==1?254:64){IsReadOnly=true}).ToArray();
+            profileSave=new CapsuleButton{Text="СОХРАНИТЬ",Primary=true,AccessibleName="Сохранить профиль"};
+            switchSelected=new CapsuleButton{Text="ПЕРЕКЛЮЧИТЬСЯ",Primary=true,AccessibleName="Переключиться на выбранный аккаунт"};
+            addOtherAccount=new CapsuleButton{Text="ВОЙТИ В ДРУГОЙ АККАУНТ",AccessibleName="Войти в другой аккаунт"};
+            accountSelector=new DeviceAccountSelector();
+            accountSelector.SelectedIndexChanged+=(_,_)=>switchSelected.Enabled=accountSelector.CanSwitch;
+            foreach(Control control in ProfileControls())
+            {control.Visible=false;Controls.Add(control);}
+        }
+        private IEnumerable<Control> ProfileControls()=>profileFields.Cast<Control>().Concat(accountFields)
+            .Concat(new Control[]{profileSave,accountSelector,switchSelected,addOtherAccount});
+        private Control[] SectionTabOrder()=>screen switch
+        {
+            AppScreen.Profile=>profileFields.Cast<Control>().Append(profileSave).Append(backButton).ToArray(),
+            AppScreen.Account=>accountFields.Cast<Control>().Append(backButton).ToArray(),
+            _=>new Control[]{accountSelector,switchSelected,addOtherAccount,backButton}
+        };
+        private void LayoutProfileSections(float scale)
+        {
+            if(profileFields==null)return;
+            foreach(var fields in new[]{profileFields,accountFields})
+                for(int i=0;i<fields.Length;i++)
+                {
+                    var b=ProfileSceneDrawing.FieldBounds(i);
+                    fields[i].SceneBounds=b;fields[i].SetScale(scale);fields[i].Bounds=ToPixels(b);
+                }
+            foreach(var pair in new[]{(profileSave,ProfileSceneDrawing.SaveBounds),(switchSelected,ProfileSceneDrawing.SwitchBounds),(addOtherAccount,ProfileSceneDrawing.AddBounds)})
+            {pair.Item1.SetScale(scale);pair.Item1.Bounds=ToPixels(pair.Item2);}
+            accountSelector.SetScale(scale);
+            var selector=ToPixels(ProfileSceneDrawing.SelectorBounds);
+            accountSelector.Bounds=new Rectangle(selector.X,selector.Y+(selector.Height-accountSelector.PreferredHeight)/2,
+                selector.Width,accountSelector.PreferredHeight);
+            accountSelector.DropDownWidth=selector.Width;
+        }
+        private void ShowProfileSections()
+        {
+            foreach(var field in profileFields)field.Visible=screen==AppScreen.Profile;
+            foreach(var field in accountFields)field.Visible=screen==AppScreen.Account;
+            profileSave.Visible=screen==AppScreen.Profile;
+            accountSelector.Visible=switchSelected.Visible=addOtherAccount.Visible=screen==AppScreen.SwitchAccount;
+            switchSelected.Enabled=accountSelector.CanSwitch;
+        }
+        private void ClearProfileSections()
+        {
+            foreach(var field in profileFields.Concat(accountFields))field.Value="";
+            accountSelector.LoadAccounts(Array.Empty<SavedDeviceAccount>(),null);
+            profileMessage="";
+        }
+        private void SetSectionActor(HockeyActor actor)
+        {
+            profileFields[0].Value=actor.Last;profileFields[1].Value=actor.First;
+            profileFields[2].Value=actor.Middle;profileFields[3].Value=actor.Phone;
+            accountFields[0].Value=actor.Login;accountFields[1].Value=actor.Email;
+            accountFields[2].Value=actor.Phone;
+        }
+        private void ReloadAccountSelector()
+        {
+            accountSelector.LoadAccounts(deviceSessions.Accounts,authenticatedAccountId);
+            switchSelected.Enabled=accountSelector.CanSwitch;
+        }
+        private void SetProfileMessage(string message)
+        {
+            profileMessage=message;
+            Invalidate(ToPixels(ProfileSceneDrawing.MessageBounds),false);
+        }
+        private void DrawProfileMessage(Graphics graphics,Rectangle sourceBounds)
+        {
+            if(!ProfileSceneDrawing.IsSection(screen)||profileMessage.Length==0||
+                !sourceBounds.IntersectsWith(ToPixels(ProfileSceneDrawing.MessageBounds)))return;
+            var state=graphics.Save();
+            try
+            {
+                var canvas=RinkDrawing.GetCanvasBounds(ClientSize);
+                graphics.TranslateTransform(canvas.X,canvas.Y);
+                graphics.ScaleTransform(canvas.Width/1600,canvas.Height/800);
+                using var font=new Font(RinkTypography.FamilyName,18,FontStyle.Regular,GraphicsUnit.Pixel);
+                using var ink=new SolidBrush(Color.FromArgb(239,249,255));
+                using var format=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter};
+                graphics.DrawString(profileMessage,font,ink,ProfileSceneDrawing.MessageBounds,format);
+            }
+            finally{graphics.Restore(state);}
+        }
+        private async void SaveProfileSection()
+        {
+            if(Busy||screen!=AppScreen.Profile)return;
+            var cache=surfaces;long? id=authenticatedAccountId;string? login=authenticatedLogin,role=authenticatedRole;
+            if(id==null||login==null||role==null)return;
+            string last=profileFields[0].Value,first=profileFields[1].Value,middle=profileFields[2].Value,phone=profileFields[3].Value;
+            preparingAction=true;profileSave.Enabled=false;
+            foreach(var field in profileFields)field.Enabled=false;
+            try
+            {
+                phone=PhoneNumberRules.Normalize(phone);
+                await Task.Run(()=>new HockeyRepository().Profile(login,last,first,middle,role,phone));
+                if(IsDisposed||Disposing||cache!=surfaces||id!=authenticatedAccountId||screen!=AppScreen.Profile)return;
+                profileFields[3].Value=phone;
+                SetProfileMessage("Профиль сохранён.");
+            }
+            catch(Exception e){if(!IsDisposed&&!Disposing&&cache==surfaces)SetProfileMessage(HockeyRepository.Error(e));}
+            finally
+            {
+                if(!IsDisposed&&!Disposing)
+                {
+                    profileSave.Enabled=true;foreach(var field in profileFields)field.Enabled=true;
+                    if(cache==surfaces)preparingAction=false;
+                }
+            }
+        }
+        private async void SwitchSelectedAccount()
+        {
+            if(Busy||screen!=AppScreen.SwitchAccount||!accountSelector.CanSwitch||
+                accountSelector.SelectedAccount is not SavedDeviceAccount selected)return;
+            var cache=surfaces;preparingAction=true;
+            switchSelected.Enabled=addOtherAccount.Enabled=accountSelector.Enabled=false;
+            HockeyActor? actor=null;
+            try
+            {
+                actor=await deviceSessions.ResolveAsync(selected.Id);
+                if(IsDisposed||Disposing||cache!=surfaces||screen!=AppScreen.SwitchAccount)return;
+                if(actor==null)
+                {ReloadAccountSelector();SetProfileMessage("Сессия завершена. Для этого аккаунта требуется новый вход.");return;}
+                if((actor.Role is "manager" or "administrator")&&(string.IsNullOrWhiteSpace(actor.Last)||string.IsNullOrWhiteSpace(actor.First)))
+                {
+                    // Do not bypass the existing mandatory staff-profile policy.
+                    SetProfileMessage("Служебный профиль не заполнен. Обратитесь к администратору.");actor=null;return;
+                }
+            }
+            catch(Exception e){actor=null;if(!IsDisposed&&!Disposing&&cache==surfaces)SetProfileMessage(HockeyRepository.Error(e));}
+            finally
+            {
+                if(!IsDisposed&&!Disposing)
+                {
+                    addOtherAccount.Enabled=accountSelector.Enabled=true;switchSelected.Enabled=accountSelector.CanSwitch;
+                    if(cache==surfaces)preparingAction=false;
+                }
+            }
+            if(actor!=null&&!IsDisposed&&!Disposing&&cache==surfaces&&screen==AppScreen.SwitchAccount)
+                await NavigateAsync(AppScreen.Menu,Center(switchSelected),switchActor:actor);
+        }
+        private async void AddOtherAccount()
+        {
+            if(Busy||screen!=AppScreen.SwitchAccount)return;
+            await NavigateAsync(AppScreen.Login,Center(addOtherAccount),addAccount:true);
+        }
+    }
+}

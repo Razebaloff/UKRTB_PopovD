@@ -111,6 +111,12 @@ namespace LP_PopovD_App
                 case AppScreen.Information:
                     HeaderDrawing.Draw(g, viewport, includeSticks);
                     break;
+                case AppScreen.Profile:
+                case AppScreen.Account:
+                case AppScreen.SwitchAccount:
+                    HeaderDrawing.Draw(g,viewport,includeSticks);
+                    ProfileSceneDrawing.Draw(g,screen,includeControls);
+                    break;
                 case AppScreen.Menu:
                     RinkDrawing.Draw(g);
                     if (includeControls)
