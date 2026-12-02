@@ -162,7 +162,11 @@ namespace LP_PopovD_App
                 LayoutSceneControls();
                 await LoadSceneAsync();
                 if(!IsDisposed&&!Disposing&&deviceSessions.Warning is string warning)
-                    MessageBox.Show(this,warning,"Сохранённый вход",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                {
+                    preparingAction=true;
+                    try{MessageBox.Show(this,warning,"Сохранённый вход",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+                    finally{preparingAction=false;}
+                }
             }
             catch(Exception error)
             {

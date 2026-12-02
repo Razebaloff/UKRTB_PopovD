@@ -25,6 +25,7 @@ namespace LP_PopovD_App
         private readonly byte[] entropy;
         private readonly SemaphoreSlim operations=new(1,1);
         private Vault vault;
+        private bool needsUpgrade;
         private const int MaxAccounts=32;
         internal string? Warning{get;private set;}
         internal DeviceAccountSessions():this(null,null) { }
@@ -81,7 +82,8 @@ namespace LP_PopovD_App
                         state.Version<0||state.Version>CurrentVersion)
                         throw new InvalidDataException();
                     // Missing version in old JSON may deserialize to 0 or the default 1.
-                    long? active=state.Version<CurrentVersion?state.Entries.FirstOrDefault()?.Id:state.ActiveAccountId;
+                    needsUpgrade=state.Version<CurrentVersion;
+                    long? active=needsUpgrade?state.Entries.FirstOrDefault()?.Id:state.ActiveAccountId;
                     if(active.HasValue&&!state.Entries.Any(e=>e.Id==active.Value))active=null;
                     return state with{ActiveAccountId=active,Version=CurrentVersion};
                 }
@@ -101,8 +103,14 @@ namespace LP_PopovD_App
             {
                 byte[] encrypted=ProtectedData.Protect(raw,entropy,DataProtectionScope.CurrentUser);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllBytes(temp,encrypted);
+                // Flush to disk before replacing the old vault. The previous
+                // complete file remains available if writing the temporary file fails.
+                using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                {
+                    stream.Write(encrypted);stream.Flush(flushToDisk:true);
+                }
                 File.Move(temp,path,true);
+                needsUpgrade=false;
             }
             finally
             {
@@ -213,6 +221,7 @@ namespace LP_PopovD_App
             {
                 var entry=vault.Entries.FirstOrDefault(e=>e.Id==accountId);
                 if(entry==null)return false;
+                if(vault.ActiveAccountId==accountId&&!needsUpgrade){Warning=null;return true;}
                 var next=vault with{ActiveAccountId=accountId,Version=CurrentVersion,
                     Entries=new[]{entry}.Concat(vault.Entries.Where(e=>e.Id!=accountId)).ToList()};
                 try

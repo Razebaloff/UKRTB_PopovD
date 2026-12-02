@@ -201,8 +201,11 @@ internal static class WinFormsChecks
             save.Invoke(first,new[]{State(1,2)});
             object restarted=Make();
             if((long?)active.GetValue(restarted)!=1||Count(restarted)!=3)throw new InvalidOperationException("Restart lost active account or saved list.");
-            var activate=(Task<bool>)type.GetMethod("SetActiveAsync",flags)!.Invoke(restarted,new object[]{2L})!;
-            if(!activate.GetAwaiter().GetResult())throw new InvalidOperationException("Could not save active selection.");
+            // Run outside the WinForms SynchronizationContext: blocking the UI
+            // thread while an awaited continuation targets it would deadlock.
+            bool activated=Task.Run(async()=>await (Task<bool>)type.GetMethod("SetActiveAsync",flags)!.Invoke(restarted,new object[]{2L})!)
+                .GetAwaiter().GetResult();
+            if(!activated)throw new InvalidOperationException("Could not save active selection.");
             object switched=Make();
             if((long?)active.GetValue(switched)!=2||Count(switched)!=3)throw new InvalidOperationException("Switch did not persist.");
             save.Invoke(switched,new[]{State(null,2)});
