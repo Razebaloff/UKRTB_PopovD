@@ -1,0 +1,199 @@
+using System.Drawing.Drawing2D;
+
+namespace LP_PopovD_App
+{
+    internal enum ProfileMenuAction { Profile, Account, SwitchAccount }
+
+    // The existing ice circle stays in place. Real child buttons are shown only
+    // inside it; the outer caption is not changed or repeatedly rasterized.
+    internal sealed class ProfileMenuButton : RinkMenuButton
+    {
+        private readonly Button[] actions;
+        private Font? actionFont;
+        private bool expanded,keyboardMode,suppressFocus,leaveQueued;
+        internal event Action<ProfileMenuAction>? ActionRequested;
+        internal bool Expanded=>expanded;
+        protected override bool ShowMainCaption=>!expanded;
+
+        internal ProfileMenuButton()
+        {
+            AccessibleName="Профиль";
+            AccessibleDescription="Наведите курсор или нажмите Enter. Внутри: Профиль, Аккаунт, Смена аккаунта. Стрелки выбирают пункт.";
+            actions=new[]{"Профиль","Аккаунт","Смена аккаунта"}.Select((caption,index)=>
+            {
+                var button=new Button
+                {
+                    Text=caption,AccessibleName=caption,Name="profileAction"+index,
+                    AccessibleRole=AccessibleRole.PushButton,TabStop=false,Visible=false,
+                    UseMnemonic=false,UseVisualStyleBackColor=false,FlatStyle=FlatStyle.Flat,
+                    BackColor=Color.FromArgb(17,91,142),ForeColor=Color.White,
+                    Cursor=Cursors.Hand,TextAlign=ContentAlignment.MiddleCenter,
+                    Margin=Padding.Empty,Padding=Padding.Empty
+                };
+                button.FlatAppearance.BorderColor=Color.FromArgb(145,188,214);
+                button.FlatAppearance.BorderSize=1;
+                button.FlatAppearance.MouseOverBackColor=Color.FromArgb(24,113,167);
+                button.FlatAppearance.MouseDownBackColor=Color.FromArgb(10,67,108);
+                button.MouseEnter+=(_,_)=>{keyboardMode=false;};
+                button.MouseLeave+=(_,_)=>QueueLeaveCheck();
+                button.LostFocus+=(_,_)=>QueueLeaveCheck();
+                button.Click+=(_,_)=>Activate(index);
+                return button;
+            }).ToArray();
+            Controls.AddRange(actions);
+            LayoutActions();
+        }
+
+        // All four corners are inside the original circle, not merely clipped
+        // by it. The middle item uses the wider central chord.
+        internal static Rectangle ActionBounds(Size size,int index)
+        {
+            if((uint)index>=3)throw new ArgumentOutOfRangeException(nameof(index));
+            float d=Math.Min(size.Width,size.Height);
+            float width=d*(index==1?.76f:.70f),height=d*.18f;
+            float x=(size.Width-width)/2,y=(size.Height-d)/2+d*(.20f+index*.21f);
+            return Rectangle.Round(new RectangleF(x,y,width,height));
+        }
+
+        private void LayoutActions()
+        {
+            if(actions==null||Width<10||Height<10)return;
+            for(int i=0;i<actions.Length;i++)
+            {
+                var button=actions[i];
+                button.Bounds=ActionBounds(ClientSize,i);
+                if(button.Width>2&&button.Height>2)
+                {
+                    using var shape=JerseyDrawing.Capsule(new RectangleF(0,0,button.Width,button.Height));
+                    var old=button.Region;button.Region=new Region(shape);old?.Dispose();
+                }
+            }
+            float pixels=Math.Max(8f,Math.Min(Width,Height)*.081f);
+            using(var measure=new Font(RinkTypography.FamilyName,pixels,FontStyle.Bold,GraphicsUnit.Pixel))
+            {
+                int measured=TextRenderer.MeasureText(actions[2].Text,measure,Size.Empty,
+                    TextFormatFlags.NoPadding|TextFormatFlags.SingleLine).Width;
+                if(measured>0)pixels=Math.Max(7f,Math.Min(pixels,pixels*(actions[2].Width-8)/measured));
+            }
+            if(actionFont!=null&&Math.Abs(actionFont.Size-pixels)<.1f)return;
+            var oldFont=actionFont;
+            actionFont=new Font(RinkTypography.FamilyName,pixels,FontStyle.Bold,GraphicsUnit.Pixel);
+            foreach(var button in actions)button.Font=actionFont;
+            oldFont?.Dispose();
+        }
+        protected override void OnResize(EventArgs e){base.OnResize(e);LayoutActions();}
+
+        private bool PointerInside()
+        {
+            Point point=PointToClient(Cursor.Position);
+            return ClientRectangle.Contains(point)&&(Region?.IsVisible(point)??true);
+        }
+
+        internal void SetExpanded(bool value)
+        {
+            if(actions==null||expanded==value)return;
+            expanded=value;
+            if(!value)
+            {
+                keyboardMode=false;
+                // Keep Tab navigation at the original parent rather than a hidden child.
+                if(ContainsFocus&&!Focused&&Visible&&CanFocus)
+                {
+                    suppressFocus=true;
+                    try{Focus();}finally{suppressFocus=false;}
+                }
+            }
+            SuspendLayout();
+            try{foreach(var button in actions)button.Visible=value;}
+            finally{ResumeLayout(false);}
+            Invalidate();
+        }
+
+        private void QueueLeaveCheck()
+        {
+            // Moving from the circle to a child generates MouseLeave on the
+            // parent. Recheck actual cursor position after that message.
+            if(leaveQueued||!IsHandleCreated||IsDisposed||Disposing)return;
+            leaveQueued=true;
+            try
+            {
+                BeginInvoke((Action)(()=>
+                {
+                    leaveQueued=false;
+                    if(IsDisposed||Disposing)return;
+                    if(!PointerInside()&&(!keyboardMode||!ContainsFocus))SetExpanded(false);
+                }));
+            }
+            catch(InvalidOperationException){leaveQueued=false;}
+        }
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);keyboardMode=false;SetExpanded(true);
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if(!expanded&&PointerInside()){keyboardMode=false;SetExpanded(true);}
+        }
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);QueueLeaveCheck();}
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            if(!suppressFocus&&!PointerInside()){keyboardMode=true;SetExpanded(true);}
+        }
+        protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);QueueLeaveCheck();}
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if(!Visible)SetExpanded(false);
+        }
+
+        private void Activate(int index)
+        {
+            if(!expanded||!Enabled||!Visible)return;
+            SetExpanded(false);
+            ActionRequested?.Invoke((ProfileMenuAction)index);
+        }
+
+        internal bool CollapseFromEscape()
+        {
+            if(!expanded)return false;
+            SetExpanded(false);return true;
+        }
+
+        // Clicking empty ice is not a fourth action and never opens a hub.
+        protected override void OnClick(EventArgs e)
+        {
+            if(!expanded)SetExpanded(true);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
+        {
+            if(ContainsFocus&&keyData is Keys.Up or Keys.Down or Keys.Left or Keys.Right)
+            {
+                keyboardMode=true;SetExpanded(true);
+                int current=Array.FindIndex(actions,b=>b.Focused);
+                bool backwards=keyData is Keys.Up or Keys.Left;
+                int next=current<0?(backwards?2:0):(current+(backwards?2:1))%3;
+                actions[next].Focus();return true;
+            }
+            if(Focused&&keyData is Keys.Enter or Keys.Space)
+            {
+                keyboardMode=true;SetExpanded(true);actions[0].Focus();return true;
+            }
+            if(ContainsFocus&&keyData==Keys.Escape&&CollapseFromEscape())return true;
+            return base.ProcessCmdKey(ref msg,keyData);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing)
+            {
+                // Child controls are disposed by the base; release their shared font afterwards.
+                var font=actionFont;actionFont=null;
+                base.Dispose(disposing);font?.Dispose();return;
+            }
+            base.Dispose(disposing);
+        }
+    }
+}

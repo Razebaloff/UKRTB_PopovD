@@ -16,6 +16,7 @@ namespace LP_PopovD_App
         protected virtual bool TracksHoverCracks => this is PuckButton;
         protected float HoverCrackAmount => TracksHoverCracks ? frost.Amount : 0;
         protected virtual void OnFrostFrame() { }
+        protected virtual bool ShowMainCaption => true;
         private (Size Size, string Text, int Color, bool Hovered, bool Pressed, bool Focused) layerKey;
         private (Size Size, string Text, int Color, bool Pressed) captionKey;
         protected override bool ShowFocusCues => false;
@@ -121,8 +122,9 @@ namespace LP_PopovD_App
             }
             // Слой уже рассчитан в пикселях ClientSize. DrawImageUnscaled
             // повторно увеличивает bitmap 96 DPI на мониторах 120/144/192 DPI.
-            g.DrawImage(captionLayer, ClientRectangle, 0, 0,
-                captionLayer.Width, captionLayer.Height, GraphicsUnit.Pixel);
+            if (ShowMainCaption)
+                g.DrawImage(captionLayer, ClientRectangle, 0, 0,
+                    captionLayer.Width, captionLayer.Height, GraphicsUnit.Pixel);
             // Клавиатурный фокус обозначается подсветкой фактуры в
             // DrawButton, без белого пунктирного кольца вокруг шайбы.
         }

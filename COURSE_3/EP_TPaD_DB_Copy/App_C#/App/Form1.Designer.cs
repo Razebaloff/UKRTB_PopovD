@@ -19,7 +19,7 @@ namespace LP_PopovD_App
         {
             components = new System.ComponentModel.Container();
             rentButton = new RinkMenuButton();
-            profileButton = new RinkMenuButton();
+            profileButton = new ProfileMenuButton();
             informationButton = new RinkMenuButton();
             scheduleButton = new RinkMenuButton();
             entryButton = new PuckButton();
@@ -105,7 +105,7 @@ namespace LP_PopovD_App
         #endregion
 
         private RinkMenuButton rentButton = null!;
-        private RinkMenuButton profileButton = null!;
+        private ProfileMenuButton profileButton = null!;
         private RinkMenuButton informationButton = null!;
         private RinkMenuButton scheduleButton = null!;
         private PuckButton entryButton = null!;

@@ -26,27 +26,6 @@ namespace LP_PopovD_App
         internal static TableLayoutPanel Stack(int rows)=>new(){Dock=DockStyle.Fill,Padding=new Padding(26),ColumnCount=1,RowCount=rows};
     }
 
-    internal sealed class ProfileHubForm : Form
-    {
-        internal ProfileHubForm(HockeyActor actor,string? warning)
-        {
-            ProfileStyle.Setup(this,"Профиль",new Size(500,415));
-            var layout=ProfileStyle.Stack(6);
-            foreach(int height in new[]{46,46,61,61,61,57})layout.RowStyles.Add(new RowStyle(SizeType.Absolute,height));
-            layout.Controls.Add(ProfileStyle.Label("ЛИЧНЫЙ КАБИНЕТ",true),0,0);
-            layout.Controls.Add(ProfileStyle.Label(actor.Login+"  ·  "+ProfileStyle.Role(actor.Role)),0,1);
-            layout.Controls.Add(ProfileStyle.Action("ПРОФИЛЬ",DialogResult.OK,true),0,2);
-            layout.Controls.Add(ProfileStyle.Action("ДАННЫЕ АККАУНТА",DialogResult.Yes),0,3);
-            layout.Controls.Add(ProfileStyle.Action("СМЕНИТЬ АККАУНТ",DialogResult.Retry),0,4);
-            var bottom=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};
-            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,72));bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,28));
-            var info=ProfileStyle.Label(warning??"Территория хоккея");info.AutoEllipsis=false;
-            info.Font=new Font("Segoe UI",9);bottom.Controls.Add(info,0,0);
-            var close=ProfileStyle.Action("НАЗАД",DialogResult.Cancel);bottom.Controls.Add(close,1,0);
-            layout.Controls.Add(bottom,0,5);Controls.Add(layout);CancelButton=close;
-        }
-    }
-
     internal sealed class AccountDetailsForm : Form
     {
         internal AccountDetailsForm(AccountDetails data)

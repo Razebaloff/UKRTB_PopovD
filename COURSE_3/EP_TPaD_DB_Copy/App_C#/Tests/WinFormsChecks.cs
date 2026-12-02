@@ -99,11 +99,34 @@ internal static class WinFormsChecks
         Assembly app=typeof(Form1).Assembly;
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
         object Make(string name,params object?[] args)=>Activator.CreateInstance(app.GetType("LP_PopovD_App."+name,true)!,flags,null,args,CultureInfo.InvariantCulture)!;
-        var actor=Make("HockeyActor",1L,"test-a","user","Иванов","Иван","","a@example.invalid");
-        using var hub=(Form)Make("ProfileHubForm",actor,null);
-        var captions=Descendants(hub).OfType<Button>().Select(b=>b.Text).ToArray();
-        if(!new[]{"ПРОФИЛЬ","ДАННЫЕ АККАУНТА","СМЕНИТЬ АККАУНТ"}.All(captions.Contains))
-            throw new InvalidOperationException("Missing profile action.");
+        using var profile=(Control)Make("ProfileMenuButton");
+        Type profileType=profile.GetType();
+        var buttons=profile.Controls.OfType<Button>().ToArray();
+        if(buttons.Length!=3||!buttons.Select(b=>b.Text).SequenceEqual(new[]{"Профиль","Аккаунт","Смена аккаунта"}))
+            throw new InvalidOperationException("Missing inline profile action.");
+        var expand=profileType.GetMethod("SetExpanded",flags)!;
+        var expanded=profileType.GetProperty("Expanded",flags)!;
+        var mainCaption=profileType.GetProperty("ShowMainCaption",flags)!;
+        foreach(int diameter in new[]{124,207,350,465})
+        {
+            profile.Size=new Size(diameter,diameter);
+            expand.Invoke(profile,new object[]{true});
+            if(!(bool)expanded.GetValue(profile)!||(bool)mainCaption.GetValue(profile)!)
+                throw new InvalidOperationException("Original caption must disappear.");
+            foreach(var button in buttons)
+            {
+                Rectangle b=button.Bounds;
+                double r=diameter/2d;
+                foreach(Point corner in new[]{new Point(b.Left,b.Top),new Point(b.Right,b.Top),new Point(b.Left,b.Bottom),new Point(b.Right,b.Bottom)})
+                    if(Math.Pow(corner.X-r,2)+Math.Pow(corner.Y-r,2)>=r*r)
+                        throw new InvalidOperationException("Sub-button escapes original circle.");
+            }
+            if(buttons[0].Bounds.IntersectsWith(buttons[1].Bounds)||buttons[1].Bounds.IntersectsWith(buttons[2].Bounds))
+                throw new InvalidOperationException("Overlapping profile actions.");
+            expand.Invoke(profile,new object[]{false});
+            if((bool)expanded.GetValue(profile)!||!(bool)mainCaption.GetValue(profile)!)
+                throw new InvalidOperationException("Original profile caption not restored.");
+        }
         Type saved=app.GetType("LP_PopovD_App.SavedDeviceAccount",true)!;
         Array entries=Array.CreateInstance(saved,2);
         entries.SetValue(Make("SavedDeviceAccount",1L,"test-a"),0);
@@ -117,7 +140,7 @@ internal static class WinFormsChecks
         using var details=(Form)Make("AccountDetailsForm",Make("AccountDetails",1L,"test-a","a@example.invalid","user",DateTime.UtcNow));
         var fields=Descendants(details).OfType<TextBox>().ToArray();
         if(fields.Length!=5||fields.Any(f=>!f.ReadOnly))throw new InvalidOperationException("Account details must be read only.");
-        return 4;
+        return 8;
     }
 
     private static IEnumerable<Control> Descendants(Control root)
