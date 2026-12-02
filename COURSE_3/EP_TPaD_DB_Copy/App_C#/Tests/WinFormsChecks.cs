@@ -72,6 +72,7 @@ internal static class WinFormsChecks
             checks += VisualFeedbackChecks.Run();
             checks += ProfileDialogs();
             checks += DeviceSessionPersistence();
+            checks += ShapedTransitionSnapshot();
             string reportPath=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".pdf");
             try
             {
@@ -208,9 +209,11 @@ internal static class WinFormsChecks
             if(!activated)throw new InvalidOperationException("Could not save active selection.");
             object switched=Make();
             if((long?)active.GetValue(switched)!=2||Count(switched)!=3)throw new InvalidOperationException("Switch did not persist.");
-            save.Invoke(switched,new[]{State(null,2)});
+            // Returning to entry keeps every account and clears only the active ID.
+            Task.Run(async()=>await (Task)type.GetMethod("DeactivateAsync",flags)!.Invoke(switched,null)!)
+                .GetAwaiter().GetResult();
             object signedOut=Make();
-            if(active.GetValue(signedOut)!=null||Count(signedOut)!=3)throw new InvalidOperationException("Explicit logout state must not auto-activate another account.");
+            if(active.GetValue(signedOut)!=null||Count(signedOut)!=3)throw new InvalidOperationException("Returning to entry must retain accounts without auto-activation.");
             save.Invoke(signedOut,new[]{State(null,1)});
             object legacy=Make();
             if((long?)active.GetValue(legacy)!=1||Count(legacy)!=3)throw new InvalidOperationException("Legacy session migration failed.");
@@ -222,6 +225,28 @@ internal static class WinFormsChecks
             return 5;
         }
         finally{if(Directory.Exists(folder))Directory.Delete(folder,true);}
+    }
+
+    private static int ShapedTransitionSnapshot()
+    {
+        const BindingFlags flags=BindingFlags.Static|BindingFlags.NonPublic;
+        var draw=typeof(Form1).GetMethod("DrawControlSnapshot",flags)!;
+        using var target=new Bitmap(150,150);
+        using var tile=new Bitmap(100,100);
+        using(var g=Graphics.FromImage(tile))g.Clear(Color.Blue);
+        using(var g=Graphics.FromImage(target))
+        {
+            g.Clear(Color.White);
+            using var circle=new System.Drawing.Drawing2D.GraphicsPath();
+            circle.AddEllipse(0,0,100,100);
+            using var region=new Region(circle);
+            draw.Invoke(null,new object[]{g,tile,new Rectangle(25,25,100,100),region});
+        }
+        if(target.GetPixel(26,26).ToArgb()!=Color.White.ToArgb()||
+           target.GetPixel(75,75).ToArgb()!=Color.Blue.ToArgb()||
+           target.GetPixel(123,123).ToArgb()!=Color.White.ToArgb())
+            throw new InvalidOperationException("Transition snapshot lost circular clipping.");
+        return 1;
     }
 
     private static IEnumerable<Control> Descendants(Control root)

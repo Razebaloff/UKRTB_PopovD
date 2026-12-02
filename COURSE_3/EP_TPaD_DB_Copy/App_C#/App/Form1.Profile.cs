@@ -5,7 +5,7 @@ namespace LP_PopovD_App
     public partial class Form1
     {
         private CapsuleInput[] profileFields=null!,accountFields=null!;
-        private CapsuleButton profileSave=null!,switchSelected=null!,addOtherAccount=null!;
+        private CapsuleButton profileSave=null!,switchSelected=null!,addOtherAccount=null!,terminateSelectedAccount=null!;
         private DeviceAccountSelector accountSelector=null!;
         private AppScreen switchReturnScreen=AppScreen.Entry;
         private string profileMessage="";
@@ -19,18 +19,19 @@ namespace LP_PopovD_App
             profileSave=new CapsuleButton{Text="СОХРАНИТЬ",Primary=true,AccessibleName="Сохранить профиль"};
             switchSelected=new CapsuleButton{Text="ПЕРЕКЛЮЧИТЬСЯ",Primary=true,AccessibleName="Переключиться на выбранный аккаунт"};
             addOtherAccount=new CapsuleButton{Text="ВОЙТИ В ДРУГОЙ АККАУНТ",AccessibleName="Войти в другой аккаунт"};
+            terminateSelectedAccount=new CapsuleButton{Text="ВЫЙТИ ИЗ АККАУНТА",AccessibleName="Завершить сессию выбранного аккаунта"};
             accountSelector=new DeviceAccountSelector();
-            accountSelector.SelectedIndexChanged+=(_,_)=>switchSelected.Enabled=accountSelector.CanSwitch;
+            accountSelector.SelectedIndexChanged+=(_,_)=>UpdateAccountActions();
             foreach(Control control in ProfileControls())
             {control.Visible=false;Controls.Add(control);}
         }
         private IEnumerable<Control> ProfileControls()=>profileFields.Cast<Control>().Concat(accountFields)
-            .Concat(new Control[]{profileSave,accountSelector,switchSelected,addOtherAccount});
+            .Concat(new Control[]{profileSave,accountSelector,switchSelected,addOtherAccount,terminateSelectedAccount});
         private Control[] SectionTabOrder()=>screen switch
         {
             AppScreen.Profile=>profileFields.Cast<Control>().Append(profileSave).Append(backButton).ToArray(),
             AppScreen.Account=>accountFields.Cast<Control>().Append(backButton).ToArray(),
-            _=>new Control[]{accountSelector,switchSelected,addOtherAccount,backButton}
+            _=>new Control[]{accountSelector,switchSelected,addOtherAccount,terminateSelectedAccount,backButton}
         };
         private void LayoutProfileSections(float scale)
         {
@@ -41,7 +42,7 @@ namespace LP_PopovD_App
                     var b=ProfileSceneDrawing.FieldBounds(i,ReferenceEquals(fields,accountFields));
                     fields[i].SceneBounds=b;fields[i].SetScale(scale);fields[i].Bounds=ToPixels(b);
                 }
-            foreach(var pair in new[]{(profileSave,ProfileSceneDrawing.SaveBounds),(switchSelected,ProfileSceneDrawing.SwitchBounds),(addOtherAccount,ProfileSceneDrawing.AddBounds)})
+            foreach(var pair in new[]{(profileSave,ProfileSceneDrawing.SaveBounds),(switchSelected,ProfileSceneDrawing.SwitchBounds),(addOtherAccount,ProfileSceneDrawing.AddBounds),(terminateSelectedAccount,ProfileSceneDrawing.TerminateBounds)})
             {pair.Item1.SetScale(scale);pair.Item1.Bounds=ToPixels(pair.Item2);}
             accountSelector.SetScale(scale);
             var selector=ToPixels(ProfileSceneDrawing.SelectorBounds);
@@ -54,8 +55,8 @@ namespace LP_PopovD_App
             foreach(var field in profileFields)field.Visible=screen==AppScreen.Profile;
             foreach(var field in accountFields)field.Visible=screen==AppScreen.Account;
             profileSave.Visible=screen==AppScreen.Profile;
-            accountSelector.Visible=switchSelected.Visible=addOtherAccount.Visible=screen==AppScreen.SwitchAccount;
-            switchSelected.Enabled=accountSelector.CanSwitch;
+            accountSelector.Visible=switchSelected.Visible=addOtherAccount.Visible=terminateSelectedAccount.Visible=screen==AppScreen.SwitchAccount;
+            UpdateAccountActions();
         }
         private void ClearProfileSections()
         {
@@ -73,7 +74,12 @@ namespace LP_PopovD_App
         private void ReloadAccountSelector()
         {
             accountSelector.LoadAccounts(deviceSessions.Accounts,authenticatedAccountId);
+            UpdateAccountActions();
+        }
+        private void UpdateAccountActions()
+        {
             switchSelected.Enabled=accountSelector.CanSwitch;
+            terminateSelectedAccount.Enabled=accountSelector.SelectedAccount!=null;
         }
         private void SetProfileMessage(string message)
         {
@@ -128,7 +134,7 @@ namespace LP_PopovD_App
             if(Busy||screen!=AppScreen.SwitchAccount||!accountSelector.CanSwitch||
                 accountSelector.SelectedAccount is not SavedDeviceAccount selected)return;
             var cache=surfaces;preparingAction=true;
-            switchSelected.Enabled=addOtherAccount.Enabled=accountSelector.Enabled=false;
+            switchSelected.Enabled=addOtherAccount.Enabled=terminateSelectedAccount.Enabled=accountSelector.Enabled=false;
             HockeyActor? actor=null;
             try
             {
@@ -153,13 +159,46 @@ namespace LP_PopovD_App
             {
                 if(!IsDisposed&&!Disposing)
                 {
-                    addOtherAccount.Enabled=accountSelector.Enabled=true;switchSelected.Enabled=accountSelector.CanSwitch;
+                    addOtherAccount.Enabled=accountSelector.Enabled=true;UpdateAccountActions();
                     if(cache==surfaces)preparingAction=false;
                 }
             }
             if(actor!=null&&!IsDisposed&&!Disposing&&cache==surfaces&&screen==AppScreen.SwitchAccount)
                 await NavigateAsync(AppScreen.Menu,Center(switchSelected),switchActor:actor);
         }
+        private async void TerminateSelectedAccount()
+        {
+            if(Busy||screen!=AppScreen.SwitchAccount||accountSelector.SelectedAccount is not SavedDeviceAccount selected)return;
+            if(MessageBox.Show(this,"Завершить сессию выбранного аккаунта? Для следующего входа потребуется пароль и код.",
+                "Выход из аккаунта",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+            var cache=surfaces;bool current=authenticatedAccountId==selected.Id,completed=false;
+            preparingAction=true;
+            switchSelected.Enabled=addOtherAccount.Enabled=terminateSelectedAccount.Enabled=accountSelector.Enabled=false;
+            try
+            {
+                string? warning=await deviceSessions.SignOutAsync(selected.Id);
+                completed=true;
+                if(IsDisposed||Disposing)return;
+                if(current)
+                {
+                    authenticatedAccountId=null;authenticatedLogin=null;authenticatedRole=null;
+                    scheduleBoard.ResetSession();switchReturnScreen=AppScreen.Entry;
+                }
+                ReloadAccountSelector();
+                SetProfileMessage(warning??"Сессия аккаунта завершена.");
+            }
+            catch(Exception error){if(!IsDisposed&&!Disposing)SetProfileMessage(HockeyRepository.Error(error));}
+            finally
+            {
+                if(!IsDisposed&&!Disposing)
+                {
+                    preparingAction=false;addOtherAccount.Enabled=accountSelector.Enabled=true;UpdateAccountActions();
+                }
+            }
+            if(completed&&current&&!IsDisposed&&!Disposing&&screen==AppScreen.SwitchAccount)
+                await NavigateAsync(AppScreen.Entry,Center(terminateSelectedAccount));
+        }
+
         private async void AddOtherAccount()
         {
             if(Busy||screen!=AppScreen.SwitchAccount)return;

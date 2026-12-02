@@ -438,6 +438,7 @@ namespace LP_PopovD_App
                 stickBackdrop?.Dispose();
                 // Сразу снимаем фон без неподвижных клюшек. Прямоугольное
                 // стирание поверх готового снимка создавало видимый квадрат.
+                if(button==profileButton&&forcedTarget.HasValue)profileButton.SetExpanded(true);
                 stickBackdrop = CaptureScreen(withoutSticks: true);
                 Action action = () => { };
                 if (target.HasValue) action = () => _ = NavigateAsync(target.Value, Center(button));
@@ -445,6 +446,7 @@ namespace LP_PopovD_App
                 else if (button == profileSave) action = SaveProfileSection;
                 else if (button == switchSelected) action = SwitchSelectedAccount;
                 else if (button == addOtherAccount) action = AddOtherAccount;
+                else if (button == terminateSelectedAccount) action = TerminateSelectedAccount;
                 else if (button == rentButton) action = OpenOrders;
                 else if (button == myOrdersButton) action = IsAdministrator ? OpenAccounts : OpenOrders;
                 else if (button == mapButton) action = () => OpenInformationLink(InformationPanel.MapUrl);
@@ -678,7 +680,7 @@ namespace LP_PopovD_App
             rentButton.AccessibleName = rentButton.Text.Replace('\n', ' ');
             myOrdersButton.Text = IsAdministrator ? "УЧЁТНЫЕ ЗАПИСИ" : "МОИ ЗАКАЗЫ";
             myOrdersButton.AccessibleName = myOrdersButton.Text;
-            backButton.Text = screen == AppScreen.Menu ? "ВЫЙТИ" : "НАЗАД";
+            backButton.Text = screen == AppScreen.Menu ? "КО ВХОДУ" : "НАЗАД";
             backButton.AccessibleName = backButton.Text;
             submitButton.Bounds = ToPixels(registration ? JerseyDrawing.SubmitBounds : JerseyDrawing.LoginSubmitBounds);
             backButton.CrackLengthFactor=screen==AppScreen.Profile?.45f:1f;
@@ -876,8 +878,9 @@ namespace LP_PopovD_App
                 try
                 {
                     control.DrawToBitmap(tile, new Rectangle(Point.Empty, control.Size));
-                    g.DrawImage(tile, control.Bounds, 0, 0,
-                        tile.Width, tile.Height, GraphicsUnit.Pixel);
+                    // DrawToBitmap does not guarantee HWND Region clipping. Composite
+                    // only the actual shape, never its rectangular backing tile.
+                    DrawControlSnapshot(g,tile,control.Bounds,control.Region);
                 }
                 catch (Exception error) when (error is ExternalException or ArgumentException or NotSupportedException)
                 {
@@ -889,6 +892,22 @@ namespace LP_PopovD_App
             return image;
         }
 
+
+        internal static void DrawControlSnapshot(Graphics graphics,Bitmap tile,Rectangle bounds,Region? shape)
+        {
+            GraphicsState state=graphics.Save();
+            try
+            {
+                if(shape!=null)
+                {
+                    using Region clip=shape.Clone();
+                    clip.Translate(bounds.X,bounds.Y);
+                    graphics.SetClip(clip,CombineMode.Intersect);
+                }
+                graphics.DrawImage(tile,bounds,0,0,tile.Width,tile.Height,GraphicsUnit.Pixel);
+            }
+            finally{graphics.Restore(state);}
+        }
 
         private void BeginTransition(Bitmap before, Bitmap after, PointF origin, bool soft = false)
         {
@@ -963,23 +982,21 @@ namespace LP_PopovD_App
                         throw new InvalidOperationException("Учётная запись изменилась. Войдите заново.");
                     authenticatedAccountId=actor.Id;authenticatedRole=actor.Role;authenticatedLogin=actor.Login;
                 }
-                if(target==AppScreen.Entry&&screen==AppScreen.Menu&&authenticatedAccountId is long signingOut)
+                if(target==AppScreen.Entry&&screen==AppScreen.Menu)
                 {
-                    string? warning=await deviceSessions.SignOutAsync(signingOut);
+                    // Return to the entry screen, retaining all validated device sessions.
+                    await deviceSessions.DeactivateAsync();
                     if(IsDisposed||Disposing)return;
                     if(cache!=surfaces)
                     {
-                        if(authenticatedAccountId==signingOut)
-                        {
-                            authenticatedLogin=null;authenticatedRole=null;authenticatedAccountId=null;
-                            scheduleBoard.ResetSession();ClearValues();accounts.Reset();loginFlow.Reset();
-                            screen=AppScreen.Entry;sceneCache=null;loading=true;
-                            HideScreenControls();await LoadSceneAsync();
-                        }
-                        return;
+                        authenticatedLogin=null;authenticatedRole=null;authenticatedAccountId=null;
+                        scheduleBoard.ResetSession();ClearValues();ClearProfileSections();accounts.Reset();loginFlow.Reset();
+                        screen=AppScreen.Entry;sceneCache=null;loading=true;
+                        HideScreenControls();await LoadSceneAsync();return;
                     }
-                    if(warning!=null)MessageBox.Show(this,warning,"Выход",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 }
+                if(screen==AppScreen.Menu&&ProfileSceneDrawing.IsSection(target))
+                    profileButton.SetExpanded(true);
                 before ??= CaptureScreen();
                 HideScreenControls();
                 if(switchActor!=null)ApplyActor(switchActor);

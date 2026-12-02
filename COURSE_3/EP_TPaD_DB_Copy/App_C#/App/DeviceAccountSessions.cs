@@ -270,6 +270,22 @@ namespace LP_PopovD_App
             }
         }
 
+        // Returning to the entry screen is not a logout. Keep every token,
+        // but do not automatically restore an account the user just left.
+        internal async Task DeactivateAsync()
+        {
+            await operations.WaitAsync();
+            try
+            {
+                if(vault.ActiveAccountId==null&&!needsUpgrade)return;
+                var next=vault with{ActiveAccountId=null,Version=CurrentVersion};
+                await Task.Run(()=>Save(next));
+                vault=next;Warning=null;
+            }
+            finally{operations.Release();}
+        }
+
+        // Explicit session termination is a separate action in the account selector.
         internal async Task<string?> SignOutAsync(long accountId)
         {
             await operations.WaitAsync();
@@ -277,12 +293,8 @@ namespace LP_PopovD_App
             {
                 var entry=vault.Entries.FirstOrDefault(x=>x.Id==accountId);
                 var next=vault with{Entries=vault.Entries.Where(x=>x.Id!=accountId).ToList(),
-                    ActiveAccountId=null,Version=CurrentVersion};
-                if(entry==null)
-                {
-                    if(vault.ActiveAccountId==null)return null;
-                    await Task.Run(()=>Save(next));vault=next;return null;
-                }
+                    ActiveAccountId=vault.ActiveAccountId==accountId?null:vault.ActiveAccountId,Version=CurrentVersion};
+                if(entry==null)return null;
                 bool remote=false,local=false;
                 try{await RevokeRemoteAsync(vault.Device,entry.Token);remote=true;}
                 catch(Exception e){System.Diagnostics.Trace.WriteLine("Session revoke: "+e.GetType().Name);}

@@ -8,6 +8,41 @@ namespace LP_PopovD_App
     // inside it; the outer caption is not changed or repeatedly rasterized.
     internal sealed class ProfileMenuButton : RinkMenuButton
     {
+        private sealed class ProfileActionButton : Button
+        {
+            private bool hover,down;
+            internal ProfileActionButton()
+            {
+                SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|
+                    ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
+            }
+            protected override void OnPaintBackground(PaintEventArgs e) { }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                if(Width<3||Height<3)return;
+                var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+                using var shape=JerseyDrawing.Capsule(new RectangleF(1,1,Width-2,Height-2));
+                using var fill=new SolidBrush(down?Color.FromArgb(10,67,108):
+                    hover||Focused?Color.FromArgb(24,113,167):Color.FromArgb(17,91,142));
+                using var edge=new Pen(Color.FromArgb(145,188,214),1);
+                g.FillPath(fill,shape);g.DrawPath(edge,shape);
+                string text=Text;
+                // Two lines keep the entire longest caption readable at the
+                // minimum supported resolution instead of truncating it.
+                if(Text=="Сменить аккаунт")text="Сменить\nаккаунт";
+                using var format=new StringFormat{Alignment=StringAlignment.Center,
+                    LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap};
+                using var ink=new SolidBrush(Color.White);
+                g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.DrawString(text,Font,ink,ClientRectangle,format);
+            }
+            protected override void OnMouseEnter(EventArgs e){hover=true;Invalidate();base.OnMouseEnter(e);}
+            protected override void OnMouseLeave(EventArgs e){hover=down=false;Invalidate();base.OnMouseLeave(e);}
+            protected override void OnMouseDown(MouseEventArgs e){down=e.Button==MouseButtons.Left;Invalidate();base.OnMouseDown(e);}
+            protected override void OnMouseUp(MouseEventArgs e){down=false;Invalidate();base.OnMouseUp(e);}
+            protected override void OnGotFocus(EventArgs e){Invalidate();base.OnGotFocus(e);}
+            protected override void OnLostFocus(EventArgs e){Invalidate();base.OnLostFocus(e);}
+        }
         private readonly Button[] actions;
         private Font? actionFont;
         private bool expanded,keyboardMode,leaveQueued;
@@ -21,7 +56,7 @@ namespace LP_PopovD_App
             AccessibleDescription="Наведите курсор или нажмите Enter. Внутри: Профиль, Аккаунт, Сменить аккаунт. Стрелки выбирают пункт.";
             actions=new[]{"Профиль","Аккаунт","Сменить аккаунт"}.Select((caption,index)=>
             {
-                var button=new Button
+                var button=new ProfileActionButton
                 {
                     Text=caption,AccessibleName=caption,Name="profileAction"+index,
                     AccessibleRole=AccessibleRole.PushButton,TabStop=false,Visible=false,
@@ -68,12 +103,15 @@ namespace LP_PopovD_App
                     var old=button.Region;button.Region=new Region(shape);old?.Dispose();
                 }
             }
-            float pixels=Math.Max(8f,Math.Min(Width,Height)*.081f);
+            float pixels=Math.Max(7f,Math.Min(Width,Height)*.071f);
             using(var measure=new Font(RinkTypography.FamilyName,pixels,FontStyle.Bold,GraphicsUnit.Pixel))
             {
-                int measured=TextRenderer.MeasureText(actions[2].Text,measure,Size.Empty,
+                int measured=TextRenderer.MeasureText("аккаунт",measure,Size.Empty,
                     TextFormatFlags.NoPadding|TextFormatFlags.SingleLine).Width;
-                if(measured>0)pixels=Math.Max(7f,Math.Min(pixels,pixels*(actions[2].Width-8)/measured));
+                int height=TextRenderer.MeasureText("аккаунт",measure,Size.Empty,
+                    TextFormatFlags.NoPadding|TextFormatFlags.SingleLine).Height;
+                if(measured>0&&height>0)pixels=Math.Max(6f,Math.Min(pixels,
+                    Math.Min(pixels*(actions[2].Width-8)/measured,pixels*(actions[2].Height-2)/(2f*height))));
             }
             if(actionFont!=null&&Math.Abs(actionFont.Size-pixels)<.1f)return;
             var oldFont=actionFont;

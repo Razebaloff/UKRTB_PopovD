@@ -10,8 +10,9 @@ namespace LP_PopovD_App
         internal static readonly string[] AccountLabels={"Логин","Электронная почта","Номер телефона"};
         internal static readonly RectangleF SaveBounds=new(575,610,450,54);
         internal static readonly RectangleF SelectorBounds=new(505,340,590,66);
-        internal static readonly RectangleF SwitchBounds=new(555,458,490,58);
-        internal static readonly RectangleF AddBounds=new(555,535,490,58);
+        internal static readonly RectangleF SwitchBounds=new(555,425,490,54);
+        internal static readonly RectangleF AddBounds=new(555,497,490,54);
+        internal static readonly RectangleF TerminateBounds=new(555,569,490,54);
         internal static readonly RectangleF MessageBounds=new(285,665,1030,27);
         internal static readonly RectangleF PanelBounds=new(260,188,1080,505);
         internal static RectangleF FieldBounds(int row,bool account=false)
@@ -60,6 +61,7 @@ namespace LP_PopovD_App
                     Field(g,SelectorBounds);
                     JerseyDrawing.DrawCapsule(g,SwitchBounds,"ПЕРЕКЛЮЧИТЬСЯ",true);
                     JerseyDrawing.DrawCapsule(g,AddBounds,"ВОЙТИ В ДРУГОЙ АККАУНТ",false);
+                    JerseyDrawing.DrawCapsule(g,TerminateBounds,"ВЫЙТИ ИЗ АККАУНТА",false);
                 }
             }
             else
