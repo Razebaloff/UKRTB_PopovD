@@ -211,7 +211,12 @@ namespace LP_PopovD_App
             }
             catch(Exception error){if(!IsDisposed&&!Disposing)SetProfileMessage(HockeyRepository.Error(error));}
             finally{preparingAction=false;}
-            if(logout&&!IsDisposed&&!Disposing)await ReturnAfterRevocationAsync();
+            if(logout&&!IsDisposed&&!Disposing)
+            {
+                if(deviceSessions.Warning is string warning)
+                    MessageBox.Show(this,warning,"Смена пароля",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                await ReturnAfterRevocationAsync();
+            }
         }
 
         private async Task CheckSessionOnTimerAsync()
@@ -223,7 +228,15 @@ namespace LP_PopovD_App
 
         private async Task<bool> CheckCurrentSessionAsync()
         {
-            if(authenticatedAccountId is not long id||!deviceSessions.HasSavedSession(id))return true;
+            if(authenticatedAccountId is not long id)return true;
+            if(!deviceSessions.HasSavedSession(id))
+            {
+                if(preparingAction&&!IsDisposed&&!Disposing)
+                    MessageBox.Show(this,"Действующая сессия устройства отсутствует. Войдите заново после настройки Task19.",
+                        "Проверка сессии",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                if(!IsDisposed&&!Disposing)await ReturnAfterRevocationAsync();
+                return false;
+            }
             if(checkingSession)return false;
             checkingSession=true;
             try

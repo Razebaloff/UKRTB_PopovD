@@ -71,6 +71,7 @@ internal static class WinFormsChecks
             checks += VerificationRevealChecks.Run();
             checks += VisualFeedbackChecks.Run();
             checks += ProfileDialogs();
+            checks += ProfileEditState();
             checks += DeviceSessionPersistence();
             checks += ShapedTransitionSnapshot();
             checks += ScheduleNavigation();
@@ -170,11 +171,42 @@ internal static class WinFormsChecks
             throw new InvalidOperationException("Account details must be centered in the panel.");
         var back=(RectangleF)drawing.GetMethod("BackBounds",flags|BindingFlags.Static)!.Invoke(null,new[]{Enum.Parse(screens,"Profile")})!;
         var save=(RectangleF)drawing.GetField("SaveBounds",flags|BindingFlags.Static)!.GetValue(null)!;
+        var accountBack=(RectangleF)drawing.GetMethod("BackBounds",flags|BindingFlags.Static)!.Invoke(null,new[]{Enum.Parse(screens,"Account")})!;
+        if(accountBack!=back||Math.Abs(save.Left+save.Width/2-800)>.01f)
+            throw new InvalidOperationException("Account back must match profile and save must be centered.");
         Type cracks=app.GetType("LP_PopovD_App.CapsuleCrackDrawing",true)!;
         float reach=(float)cracks.GetMethod("MaximumRevealPadding",flags|BindingFlags.Static)!.Invoke(null,new object[]{back.Height,1f,.45f})!;
         if(back.Top-reach<=panel.Bottom || back.Top-reach<=save.Bottom || back.Bottom+reach>800)
             throw new InvalidOperationException("Profile back cracks overlap contents or canvas edge.");
         return 15;
+    }
+
+    private static int ProfileEditState()
+    {
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        using var form=new Form1();
+        Type type=typeof(Form1);
+        var fields=(Array)type.GetField("profileFields",flags)!.GetValue(form)!;
+        var button=(Button)type.GetField("profileSave",flags)!.GetValue(form)!;
+        var edits=fields.Cast<Control>().Select(c=>Descendants(c).OfType<TextBox>().Single()).ToArray();
+        if(edits.Any(e=>!e.ReadOnly)||button.Text!="РЕДАКТИРОВАТЬ")
+            throw new InvalidOperationException("Profile must initially be read-only.");
+        type.GetField("profileOriginal",flags)!.SetValue(form,edits.Select(e=>e.Text).ToArray());
+        var set=type.GetMethod("SetProfileEditing",flags)!;
+        set.Invoke(form,new object[]{true});
+        if(edits.Any(e=>e.ReadOnly)||button.Text!="РЕДАКТИРОВАТЬ")
+            throw new InvalidOperationException("Edit mode did not unlock the fields.");
+        string original=edits[0].Text;
+        edits[0].Text="Тест";
+        if(button.Text!="СОХРАНИТЬ")throw new InvalidOperationException("Dirty profile must show Save.");
+        edits[0].Text=original;
+        if(button.Text!="РЕДАКТИРОВАТЬ")throw new InvalidOperationException("Reverting all edits must restore Edit.");
+        set.Invoke(form,new object[]{false});
+        if(edits.Any(e=>!e.ReadOnly))throw new InvalidOperationException("Profile must relock after save.");
+        var account=(Array)type.GetField("accountFields",flags)!.GetValue(form)!;
+        if(account.Length!=4||account.Cast<Control>().SelectMany(Descendants).OfType<TextBox>().Any(e=>!e.ReadOnly))
+            throw new InvalidOperationException("Account data including password notice must be read-only.");
+        return 6;
     }
 
     private static int DeviceSessionPersistence()

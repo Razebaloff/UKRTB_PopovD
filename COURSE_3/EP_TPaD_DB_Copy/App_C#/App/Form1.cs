@@ -180,6 +180,7 @@ namespace LP_PopovD_App
             {
                 if(IsDisposed||Disposing)return;
                 shown=true;
+                sessionWatch.Start();
                 MessageBox.Show(this,HockeyRepository.Error(error),"Запуск приложения",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 await LoadSceneAsync();
             }
@@ -615,6 +616,7 @@ namespace LP_PopovD_App
 
         private void DisposeArtwork()
         {
+            sessionWatch.Stop();sessionWatch.Dispose();
             FrostHoverAnimation.Frame -= AmbientEffectsFrame;
             scheduleBoard.OverlayPaint -= PaintScheduleCracks;
             titleGlow?.Dispose(); titleGlow = null;
@@ -1618,7 +1620,7 @@ namespace LP_PopovD_App
         {
             base.OnFormClosing(e);
             if (e.Cancel) return;
-            sessionWatch.Stop();sessionWatch.Dispose();
+            sessionWatch.Stop();
             transitionTimer.Stop();StopStickPulse();successTimer.Stop();
             DropTransition();CancelLoginAnimation();
             loginEffects?.Dispose();loginEffects=null;

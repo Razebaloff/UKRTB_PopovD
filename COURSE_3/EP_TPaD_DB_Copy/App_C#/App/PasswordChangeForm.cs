@@ -17,7 +17,8 @@ namespace LP_PopovD_App
         private readonly Button send=new(){Text="ПОЛУЧИТЬ КОД"}, confirm=new(){Text="СМЕНИТЬ ПАРОЛЬ",Enabled=false};
         private byte[]? secret,digest;
         private string? sentChannel,sentContact;
-        private DateTimeOffset expires,lastSend;
+        private DateTimeOffset expires;
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<long,DateTimeOffset> LastSend=new();
         private int failures;
         private bool busy;
         internal bool LogoutAll{get;private set;}
@@ -27,7 +28,7 @@ namespace LP_PopovD_App
             Text="Территория хоккея — смена пароля";
             StartPosition=FormStartPosition.CenterParent;FormBorderStyle=FormBorderStyle.FixedDialog;
             MaximizeBox=MinimizeBox=false;ShowInTaskbar=false;AutoScaleMode=AutoScaleMode.Dpi;
-            ClientSize=new Size(650,430);BackColor=Color.FromArgb(12,34,57);ForeColor=Color.FromArgb(239,249,255);
+            ClientSize=new Size(680,460);BackColor=Color.FromArgb(12,34,57);ForeColor=Color.FromArgb(239,249,255);
             Font=new Font("Segoe UI",11);
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(24),ColumnCount=2,RowCount=8};
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,190));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
@@ -73,20 +74,21 @@ namespace LP_PopovD_App
         private async Task SendAsync()
         {
             if(busy||channel.SelectedIndex<0)return;
-            if(DateTimeOffset.UtcNow-lastSend<TimeSpan.FromSeconds(60)){status.Text="Повторный код можно запросить через 60 секунд.";return;}
+            if(LastSend.TryGetValue(accountId,out var last)&&DateTimeOffset.UtcNow-last<TimeSpan.FromSeconds(60))
+            {status.Text="Повторный код можно запросить через 60 секунд.";return;}
             ClearChallenge();busy=true;UpdateControls();
             try
             {
                 bool sms=channel.SelectedItem?.ToString()?.StartsWith("SMS",StringComparison.Ordinal)==true;
                 string destination=sms?contacts.VerifiedPhone:contacts.Email;
                 string otp=RandomNumberGenerator.GetInt32(0,1000000).ToString("D6",CultureInfo.InvariantCulture);
-                lastSend=DateTimeOffset.UtcNow;
+                LastSend[accountId]=DateTimeOffset.UtcNow;
                 if(sms)await HockeyVerificationSms.SendAsync(destination,otp,EmailCodePurpose.PasswordChange);
                 else await HockeyVerificationMail.SendAsync(destination,otp,EmailCodePurpose.PasswordChange);
                 secret=RandomNumberGenerator.GetBytes(32);
                 digest=HMACSHA256.HashData(secret,Encoding.ASCII.GetBytes(otp));
                 sentChannel=sms?"sms":"email";sentContact=destination;expires=DateTimeOffset.UtcNow.AddMinutes(10);
-                status.Text="Код отправлен. Введите его и новый пароль.";
+                status.Text="Код отправлен. Введите его и новый пароль.";code.Focus();
             }
             catch(Exception error){ClearChallenge();status.Text=HockeyRepository.Error(error);}
             finally{busy=false;UpdateControls();}
@@ -108,6 +110,8 @@ namespace LP_PopovD_App
             {status.Text="Введите совпадающие пароли длиной от 8 до 128 символов.";return;}
             var choice=MessageBox.Show(this,"Рекомендуем выйти из аккаунта на всех устройствах, включая это.\n\nДа — выйти со всех устройств.\nНет — сохранить только текущий вход.\nОтмена — не менять пароль.","Безопасность аккаунта",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
             if(choice==DialogResult.Cancel)return;
+            if(DateTimeOffset.UtcNow>=expires)
+            {ClearChallenge();UpdateControls();status.Text="Код истёк. Запросите новый.";return;}
             bool all=choice==DialogResult.Yes;
             string selectedChannel=sentChannel,selectedContact=sentContact,newPassword=password.Text;
             busy=true;UpdateControls();
