@@ -1,0 +1,29 @@
+name: Hockey application build
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'COURSE_3/EP_TPaD_DB_Copy/App_C#/**'
+      - '.github/workflows/hockey-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: 'COURSE_3/EP_TPaD_DB_Copy/App_C#'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build application
+        run: dotnet build App/LP_PopovD_App.csproj -c Debug --nologo
+      - name: Build and run account tests
+        run: dotnet run --project Tests/AccountChecks.csproj -c Release
+      - name: Build WinForms tests
+        run: dotnet build Tests/WinFormsChecks.csproj -c Release --nologo
