@@ -91,6 +91,8 @@ try
         "SQL-like password cannot bypass authorization");
     Check(!await db.ExistsAsync("' OR '1'='1", "notregistered@example.invalid"),
         "SQL-like login cannot change the existence query");
+    // Close idle pooled SQLite connections before the raw-file assertion on Windows.
+    Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
     byte[] bytes = File.ReadAllBytes(path);
     Check(!System.Text.Encoding.UTF8.GetString(bytes).Contains("strong-password-0123"),
         "Plaintext password absent from SQLite file");
