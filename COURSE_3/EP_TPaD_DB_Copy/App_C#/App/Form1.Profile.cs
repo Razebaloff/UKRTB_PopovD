@@ -14,7 +14,8 @@ namespace LP_PopovD_App
         private void InitializeProfileSections()
         {
             profileFields=ProfileSceneDrawing.ProfileLabels.Select((label,i)=>new CapsuleInput(label,
-                i==3?"+7 900 123-45-67":label,maxLength:i==3?40:100)).ToArray();
+                i==3?"+7 XXX XXX XX XX":label,maxLength:i==3?40:100)).ToArray();
+            profileFields[3].EnableRussianPhoneFormat();
             registrationFields=ProfileSceneDrawing.ProfileLabels.Select((label,i)=>new CapsuleInput(label,
                 i==3?"+7 XXX XXX XX XX":label,maxLength:i==3?32:100)).ToArray();
             registrationFields[3].EnableRussianPhoneFormat();

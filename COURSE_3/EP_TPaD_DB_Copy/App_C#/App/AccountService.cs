@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using MailKit.Security;
@@ -394,12 +395,19 @@ namespace LP_PopovD_App
             var issue = AuthInputRules.Validate(true, login, password, email);
             if (issue.Field >= 0) throw new InvalidOperationException(issue.Message);
             profile = profile.Validated() with {Phone=PhoneNumberRules.NormalizeRussian(profile.Phone)};
+            if(!demoCodeMode)CheckCooldown();
             await database.EnsureRegistrationContactAsync();
             if (await database.ExistsAsync(login, email))
                 throw new InvalidOperationException("Логин или электронная почта уже зарегистрированы.");
             // PBKDF2 намеренно выполняется вне UI-потока.
             var credential = await Task.Run(() => HockeyUserDatabase.HashPassword(password));
-            await SendCodeAsync(EmailCodePurpose.Registration, login, email, credential, profile);
+            try{await SendCodeAsync(EmailCodePurpose.Registration, login, email, credential, profile);}
+            catch
+            {
+                CryptographicOperations.ZeroMemory(credential.Salt);
+                CryptographicOperations.ZeroMemory(credential.Hash);
+                throw;
+            }
         }
 
         // Временный сценарий входа из прототипа: пользователь может

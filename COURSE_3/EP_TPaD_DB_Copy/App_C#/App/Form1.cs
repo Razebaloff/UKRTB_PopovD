@@ -691,7 +691,7 @@ namespace LP_PopovD_App
             backButton.Text = screen == AppScreen.Menu ? "КО ВХОДУ" : "НАЗАД";
             backButton.AccessibleName = backButton.Text;
             submitButton.Bounds = ToPixels(registration ? JerseyDrawing.SubmitBounds : JerseyDrawing.LoginSubmitBounds);
-            backButton.CrackLengthFactor=screen is AppScreen.Profile or AppScreen.RegistrationProfile?.45f:1f;
+            backButton.CrackLengthFactor=(screen is AppScreen.Profile or AppScreen.RegistrationProfile) ? .45f : 1f;
             backButton.Bounds = screen == AppScreen.Schedule
                 ? new Rectangle(
                     Math.Max(12, (int)(ClientSize.Width * .03125f)),

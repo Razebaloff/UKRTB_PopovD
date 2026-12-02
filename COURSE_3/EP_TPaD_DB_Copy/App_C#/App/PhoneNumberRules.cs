@@ -4,10 +4,17 @@ namespace LP_PopovD_App
     {
         internal static string FormatRussianPartial(string value)
         {
-            string digits=new(value.Where(char.IsAsciiDigit).Take(11).ToArray());
-            if(digits.Length==0)return "";
+            value=value.Trim();
+            // Never silently repair a malformed or overlong pasted number.
+            if(value.Any(c=>!char.IsAsciiDigit(c)&&c is not ('+' or ' ' or '-' or '(' or ')'))||
+                value.Count(c=>c=='+')>1||value.Contains('+')&&!value.StartsWith("+",StringComparison.Ordinal))
+                return value;
+            string digits=new(value.Where(char.IsAsciiDigit).ToArray());
+            if(digits.Length==0)return value=="+"?"+":"";
+            if(digits.Length>11)return value;
             // Russian trunk prefix 8 and country code 7 map to +7 immediately.
-            if(digits[0] is not ('7' or '8'))return value.Trim();
+            // A literal +8 is a different country prefix; do not rewrite it.
+            if(digits[0] is not ('7' or '8')||value.StartsWith("+8",StringComparison.Ordinal))return value;
             string national=digits[1..];
             var result=new System.Text.StringBuilder("+7");
             for(int i=0;i<national.Length;i++)

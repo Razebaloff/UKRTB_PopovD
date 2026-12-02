@@ -264,9 +264,23 @@ internal static class WinFormsChecks
         screen.SetValue(form,Enum.Parse(screenType,"Menu"));
         if(type.GetProperty("BackTarget",flags)!.GetValue(form)!.ToString()!="Entry")
             throw new InvalidOperationException("Returning from the menu must target Entry.");
+        screen.SetValue(form,Enum.Parse(screenType,"Registration"));
+        if(type.GetProperty("BackTarget",flags)!.GetValue(form)!.ToString()!="RegistrationProfile")
+            throw new InvalidOperationException("Registration must return to the in-app profile.");
+        screen.SetValue(form,Enum.Parse(screenType,"RegistrationProfile"));
+        if(type.GetProperty("BackTarget",flags)!.GetValue(form)!.ToString()!="Entry")
+            throw new InvalidOperationException("Registration profile must return to Entry.");
+        var fields=(Array)type.GetField("registrationFields",flags)!.GetValue(form)!;
+        if(fields.Length!=4)throw new InvalidOperationException("Registration profile must include phone.");
+        var phone=(Control)fields.GetValue(3)!;
+        var edit=Descendants(phone).OfType<TextBox>().Single();
+        edit.Text="8";
+        if(edit.Text!="+7")throw new InvalidOperationException("Russian trunk prefix must convert immediately.");
+        edit.Text="89001234567";
+        if(edit.Text!="+7 900 123 45 67")throw new InvalidOperationException("Russian phone format is not applied.");
         var saved=(Control)type.GetField("loginSavedAccountsButton",flags)!.GetValue(form)!;
         if(saved.Text!="СОХРАНЁННЫЕ АККАУНТЫ")throw new InvalidOperationException("Saved account access must remain available on Login.");
-        return 2;
+        return 7;
     }
 
     private static IEnumerable<Control> Descendants(Control root)

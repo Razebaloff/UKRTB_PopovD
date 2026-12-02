@@ -73,7 +73,8 @@ namespace LP_PopovD_App
                     int caret=0,seen=0;
                     while(caret<formatted.Length&&seen<digitCount)
                     {if(char.IsAsciiDigit(formatted[caret]))seen++;caret++;}
-                    input.SelectionStart=caret;input.SelectionLength=0;
+                    input.SelectionStart=digitCount==0&&formatted.StartsWith("+",StringComparison.Ordinal)?1:caret;
+                    input.SelectionLength=0;
                 }
                 finally{formatting=false;}
             };

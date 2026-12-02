@@ -29,6 +29,9 @@ try
     Check(PhoneNumberRules.FormatRussianPartial("8")=="+7","Prefix converted immediately");
     Check(PhoneNumberRules.FormatRussianPartial("89001234567")=="+7 900 123 45 67","Russian display format");
     Check(PhoneNumberRules.NormalizeRussian("+7 900 123 45 67")=="+79001234567","Normalized phone");
+    Check(PhoneNumberRules.FormatRussianPartial("890012345678")=="890012345678","Overlong number not truncated");
+    Check(PhoneNumberRules.FormatRussianPartial("+8 900 123 45 67")=="+8 900 123 45 67","Different prefix not silently replaced");
+    Check(PhoneNumberRules.FormatRussianPartial("8abc9001234567")=="8abc9001234567","Malformed paste not silently repaired");
     try{PhoneNumberRules.NormalizeRussian("+7 900");throw new Exception("Incomplete phone accepted");}
     catch(InvalidOperationException){tests++;}
     var profile = new RegistrationProfile(" Иванов ", " Иван ", "Иванович","8 900 123 45 67");
@@ -39,6 +42,14 @@ try
     }
     catch (InvalidOperationException) { tests++; }
     Check(!registration.RegistrationCodeRequested && delivered == null, "Incomplete profile rejected before OTP");
+    try
+    {
+        await registration.RequestRegistrationAsync("NoPhone","strong-password-0123","phone@example.com",
+            new RegistrationProfile("Иванов","Иван",""));
+        throw new Exception("Missing phone accepted");
+    }
+    catch(InvalidOperationException){tests++;}
+    Check(delivered==null&&!registration.RegistrationCodeRequested,"Missing phone rejected before sending");
     foreach(var invalid in new[]{("", "strong-password-0123", "x@example.com"),("Test", "short", "x@example.com"),("Test", "strong-password-0123", "invalid-mail"),("Test", new string('a',129), "x@example.com")})
     {
         try { await registration.RequestRegistrationAsync(invalid.Item1,invalid.Item2,invalid.Item3,profile); throw new Exception("Invalid registration accepted"); }
