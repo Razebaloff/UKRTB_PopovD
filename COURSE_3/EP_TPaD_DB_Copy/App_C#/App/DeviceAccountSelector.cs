@@ -1,100 +1,139 @@
 using System.Drawing.Drawing2D;
+using System.ComponentModel;
 
 namespace LP_PopovD_App
 {
-    // Browser-style account picker: initials avatar, two-line identity,
-    // a checkmark for the active account and rounded selection surface.
-    internal sealed class DeviceAccountSelector : ComboBox
+    // One painted surface replaces the native ComboBox frame and arrow.
+    internal sealed class DeviceAccountSelector:Control
     {
+        private SavedDeviceAccount[] entries=Array.Empty<SavedDeviceAccount>();
+        private int index=-1;
         private long? current;
-        private Font? sizedFont,subFont;
-        internal SavedDeviceAccount? SelectedAccount=>SelectedItem as SavedDeviceAccount;
-        internal bool CanSwitch=>SelectedAccount is SavedDeviceAccount account&&account.Id!=current;
+        private Font? nameFont,roleFont;
+        private ToolStripDropDown? popup;
+        internal event EventHandler? SelectedIndexChanged;
+        internal SavedDeviceAccount? SelectedAccount=>index>=0&&index<entries.Length?entries[index]:null;
+        internal int AccountCount=>entries.Length;
+        internal bool CanSwitch=>SelectedAccount is SavedDeviceAccount a&&a.Id!=current;
         internal DeviceAccountSelector()
         {
-            DropDownStyle=ComboBoxStyle.DropDownList;DrawMode=DrawMode.OwnerDrawFixed;
-            FlatStyle=FlatStyle.Flat;BackColor=Color.FromArgb(24,46,70);ForeColor=Color.FromArgb(235,241,245);
-            IntegralHeight=true;MaxDropDownItems=8;AccessibleName="Аккаунты на этом устройстве";
-        }
-        internal void LoadAccounts(IReadOnlyList<SavedDeviceAccount> accounts,long? currentId)
-        {
-            if(IsHandleCreated&&DroppedDown)DroppedDown=false;
-            current=currentId;
-            BeginUpdate();
-            try
-            {
-                Items.Clear();foreach(var account in accounts)Items.Add(account);
-                SelectedIndex=-1;
-                for(int i=0;i<Items.Count;i++)
-                    if(Items[i] is SavedDeviceAccount a&&a.Id==current){SelectedIndex=i;break;}
-                if(SelectedIndex<0&&Items.Count>0)SelectedIndex=0;
-            }
-            finally{EndUpdate();}
-            Invalidate();
+            SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw|ControlStyles.Selectable,true);
+            TabStop=true;Cursor=Cursors.Hand;AccessibleName="Аккаунты на этом устройстве";
+            SetScale(1);
         }
         internal void SetScale(float scale)
         {
             float px=Math.Max(12,21*scale);
-            if(sizedFont==null||Math.Abs(sizedFont.Size-px)>.1f)
+            if(nameFont!=null&&Math.Abs(nameFont.Size-px)<.1f)return;
+            var old=nameFont;var oldRole=roleFont;
+            nameFont=new Font(RinkTypography.FamilyName,px,FontStyle.Bold,GraphicsUnit.Pixel);
+            roleFont=new Font(RinkTypography.FamilyName,Math.Max(9,px*.72f),FontStyle.Regular,GraphicsUnit.Pixel);
+            old?.Dispose();oldRole?.Dispose();Invalidate();
+        }
+        internal void LoadAccounts(IReadOnlyList<SavedDeviceAccount> accounts,long? currentId)
+        {
+            ClosePopup();entries=accounts.ToArray();current=currentId;
+            int selected=Array.FindIndex(entries,a=>a.Id==currentId);
+            index=selected>=0?selected:entries.Length>0?0:-1;
+            SelectedIndexChanged?.Invoke(this,EventArgs.Empty);Invalidate();
+        }
+        internal void SelectIndex(int next)
+        {
+            if(next<0||next>=entries.Length||next==index)return;
+            index=next;SelectedIndexChanged?.Invoke(this,EventArgs.Empty);Invalidate();
+        }
+        private static string RoleLabel(string role)=>role switch
+        {"user"=>"Пользователь","manager"=>"Менеджер","administrator"=>"Администратор",_=>"Роль не определена"};
+        private static GraphicsPath Rounded(RectangleF r,float radius)
+        {
+            float d=Math.Min(Math.Min(r.Width,r.Height),radius*2);
+            var p=new GraphicsPath();
+            p.AddArc(r.Left,r.Top,d,d,180,90);p.AddArc(r.Right-d,r.Top,d,d,270,90);
+            p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.Left,r.Bottom-d,d,d,90,90);
+            p.CloseFigure();return p;
+        }
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            if(Parent is Form1 form)form.PaintScene(e.Graphics,Bounds);
+            else e.Graphics.Clear(Color.FromArgb(19,45,65));
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if(Width<20||Height<15)return;
+            var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+            var r=new RectangleF(1,1,Width-2,Height-2);
+            using var shape=Rounded(r,Math.Min(18,Height*.28f));
+            using var fill=new SolidBrush(Color.FromArgb(30,53,78));
+            using var edge=new Pen(Focused?Color.FromArgb(102,185,235):Color.FromArgb(95,133,160),1.5f){LineJoin=LineJoin.Round};
+            g.FillPath(fill,shape);g.DrawPath(edge,shape);
+            DrawIdentity(g,Rectangle.Round(r),SelectedAccount,true,false);
+            float x=Width-22,y=Height/2f;
+            using var arrow=new Pen(Color.FromArgb(206,225,237),2){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+            g.DrawLines(arrow,popup?.Visible==true?new[]{new PointF(x-5,y+3),new PointF(x,y-2),new PointF(x+5,y+3)}:new[]{new PointF(x-5,y-3),new PointF(x,y+2),new PointF(x+5,y-3)});
+        }
+        private void DrawIdentity(Graphics g,Rectangle row,SavedDeviceAccount? a,bool collapsed,bool highlighted)
+        {
+            if(row.Width<20||row.Height<15)return;
+            if(highlighted)
             {
-                var old=sizedFont;var oldSub=subFont;
-                sizedFont=new Font(RinkTypography.FamilyName,px,FontStyle.Bold,GraphicsUnit.Pixel);
-                subFont=new Font(RinkTypography.FamilyName,Math.Max(9,px*.68f),FontStyle.Regular,GraphicsUnit.Pixel);
-                Font=sizedFont;old?.Dispose();oldSub?.Dispose();
+                using var highlight=Rounded(new RectangleF(row.X+3,row.Y+2,row.Width-6,row.Height-4),10);
+                using var h=new SolidBrush(Color.FromArgb(35,90,128));g.FillPath(h,highlight);
             }
-            ItemHeight=Math.Max(34,(int)Math.Round(54*scale));
-        }
-        protected override void OnResize(EventArgs e)
-        {
-            base.OnResize(e);
-            if(Width<3||Height<3)return;
-            using var shape=JerseyDrawing.Capsule(new RectangleF(0,0,Width,Height));
-            var old=Region;Region=new Region(shape);old?.Dispose();
-        }
-        protected override void OnDrawItem(DrawItemEventArgs e)
-        {
-            var g=e.Graphics;var state=g.Save();
-            try
+            if(a==null){TextRenderer.DrawText(g,"Нет сохранённых аккаунтов",nameFont,row,Color.White,TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter);return;}
+            int d=Math.Clamp(row.Height-16,14,44);
+            var avatar=new Rectangle(row.X+12,row.Y+(row.Height-d)/2,d,d);
+            Color[] palette={Color.FromArgb(42,122,173),Color.FromArgb(95,102,177),Color.FromArgb(30,131,117),Color.FromArgb(154,101,64)};
+            using(var brush=new SolidBrush(palette[(int)((ulong)a.Id%4)]))g.FillEllipse(brush,avatar);
+            TextRenderer.DrawText(g,string.IsNullOrWhiteSpace(a.Login)?"?":a.Login[..1].ToUpperInvariant(),nameFont,avatar,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+            int left=avatar.Right+12,right=row.Right-(collapsed?44:32);
+            var flags=TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine;
+            TextRenderer.DrawText(g,a.Login,nameFont,new Rectangle(left,row.Y+3,Math.Max(1,right-left),row.Height/2),Color.White,flags);
+            TextRenderer.DrawText(g,RoleLabel(a.Role),roleFont,new Rectangle(left,row.Y+row.Height/2,Math.Max(1,right-left),row.Height/2-3),Color.FromArgb(176,214,235),flags);
+            if(a.Id==current&&!collapsed)
             {
-                g.SmoothingMode=SmoothingMode.AntiAlias;
-                bool selected=(e.State&DrawItemState.Selected)!=0;
-                bool edit=(e.State&DrawItemState.ComboBoxEdit)!=0;
-                using var background=new SolidBrush(BackColor);g.FillRectangle(background,e.Bounds);
-                if(e.Bounds.Width<10||e.Bounds.Height<10)return;
-                Rectangle row=Rectangle.Inflate(e.Bounds,-3,-2);
-                using(var pill=JerseyDrawing.Capsule(row))
-                using(var fill=new SolidBrush(selected&&!edit?Color.FromArgb(35,90,128):Color.FromArgb(30,53,78)))
-                    g.FillPath(fill,pill);
-                if(e.Index<0||e.Index>=Items.Count||Items[e.Index] is not SavedDeviceAccount a)
-                {
-                    TextRenderer.DrawText(g,"Нет сохранённых аккаунтов",Font,row,ForeColor,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
-                    return;
-                }
-                int diameter=Math.Max(14,Math.Min(row.Height-8,42));
-                var avatar=new Rectangle(row.X+9,row.Y+(row.Height-diameter)/2,diameter,diameter);
-                Color[] palette={Color.FromArgb(42,122,173),Color.FromArgb(95,102,177),Color.FromArgb(30,131,117),Color.FromArgb(154,101,64)};
-                using(var brush=new SolidBrush(palette[(int)((ulong)a.Id%4)]))g.FillEllipse(brush,avatar);
-                string initial=string.IsNullOrWhiteSpace(a.Login)?"?":a.Login[..1].ToUpperInvariant();
-                TextRenderer.DrawText(g,initial,Font,avatar,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
-                int left=avatar.Right+10,right=row.Right-30;
-                var name=new Rectangle(left,row.Y+2,Math.Max(1,right-left),row.Height/2+2);
-                var subtitle=new Rectangle(left,row.Y+row.Height/2,Math.Max(1,right-left),row.Height/2);
-                var flags=TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine;
-                TextRenderer.DrawText(g,a.Login,Font,name,ForeColor,flags);
-                TextRenderer.DrawText(g,a.Id==current?"Текущий аккаунт":"Сохранённый вход",subFont??Font,subtitle,Color.FromArgb(176,214,235),flags);
-                if(a.Id==current)
-                {
-                    using var pen=new Pen(Color.FromArgb(136,236,202),2){StartCap=LineCap.Round,EndCap=LineCap.Round};
-                    float x=row.Right-18,y=row.Top+row.Height/2f;
-                    g.DrawLines(pen,new[]{new PointF(x-5,y),new PointF(x-1,y+4),new PointF(x+7,y-5)});
-                }
+                using var pen=new Pen(Color.FromArgb(136,236,202),2){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+                float x=row.Right-18,y=row.Top+row.Height/2f;
+                g.DrawLines(pen,new[]{new PointF(x-5,y),new PointF(x-1,y+4),new PointF(x+7,y-5)});
             }
-            finally{g.Restore(state);}
         }
-        protected override void Dispose(bool disposing)
+        private void OpenPopup()
         {
-            var old=sizedFont;var sub=subFont;sizedFont=subFont=null;base.Dispose(disposing);
-            if(disposing){old?.Dispose();sub?.Dispose();}
+            if(!Enabled||entries.Length==0)return;
+            if(popup?.Visible==true){ClosePopup();return;}
+            int h=Math.Max(40,Height-4);
+            var list=new ListBox{BorderStyle=BorderStyle.None,DrawMode=DrawMode.OwnerDrawFixed,ItemHeight=h,
+                IntegralHeight=false,BackColor=Color.FromArgb(24,46,70),ForeColor=Color.White,
+                Size=new Size(Math.Max(100,Width-12),h*Math.Min(8,entries.Length))};
+            foreach(var a in entries)list.Items.Add(a);
+            list.SelectedIndex=index;
+            list.DrawItem+=(_,e)=>{e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+                // Fill only the row: Clear on a clipped list HWND is not reliable.
+                using var b=new SolidBrush(list.BackColor);e.Graphics.FillRectangle(b,e.Bounds);
+                if(e.Index>=0&&e.Index<entries.Length)DrawIdentity(e.Graphics,e.Bounds,entries[e.Index],false,(e.State&DrawItemState.Selected)!=0);};
+            void Commit(){int selected=list.SelectedIndex;ClosePopup();SelectIndex(selected);Focus();}
+            list.MouseClick+=(_,e)=>{if(list.IndexFromPoint(e.Location)>=0)Commit();};
+            list.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter){e.Handled=e.SuppressKeyPress=true;Commit();}else if(e.KeyCode==Keys.Escape){ClosePopup();Focus();}};
+            var host=new ToolStripControlHost(list){AutoSize=false,Margin=Padding.Empty,Padding=Padding.Empty,Size=list.Size};
+            var drop=new ToolStripDropDown{AutoSize=false,Padding=new Padding(6),BackColor=list.BackColor,
+                Margin=Padding.Empty,Size=new Size(Width,list.Height+12),DropShadowEnabled=true};
+            drop.Items.Add(host);
+            using(var outline=Rounded(new RectangleF(0,0,drop.Width,drop.Height),12))drop.Region=new Region(outline);
+            popup=drop;
+            drop.Closed+=(_,_)=>{if(ReferenceEquals(popup,drop))popup=null;Invalidate();drop.Dispose();};
+            drop.Show(this,new Point(0,Height+3));list.Focus();Invalidate();
         }
+        private void ClosePopup(){var p=popup;popup=null;if(p!=null){if(p.Visible)p.Close();else p.Dispose();}Invalidate();}
+        protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(e.Button==MouseButtons.Left){Focus();OpenPopup();}}
+        protected override bool IsInputKey(Keys keyData)=>keyData is Keys.Up or Keys.Down or Keys.Enter or Keys.Space||base.IsInputKey(keyData);
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if(e.KeyCode is Keys.Enter or Keys.Space){OpenPopup();e.Handled=e.SuppressKeyPress=true;}
+            else if(e.KeyCode is Keys.Down or Keys.Up){SelectIndex(Math.Clamp(index+(e.KeyCode==Keys.Down?1:-1),0,Math.Max(0,entries.Length-1)));e.Handled=true;}
+            else base.OnKeyDown(e);
+        }
+        protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
+        protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
+        protected override void OnVisibleChanged(EventArgs e){base.OnVisibleChanged(e);if(!Visible)ClosePopup();}
+        protected override void Dispose(bool disposing){if(disposing){ClosePopup();nameFont?.Dispose();roleFont?.Dispose();}base.Dispose(disposing);}
     }
 }

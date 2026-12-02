@@ -40,7 +40,19 @@ namespace LP_PopovD_App
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         internal string Value { get => input.Text; set => input.Text = value; }
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-        internal bool IsReadOnly { get=>input.ReadOnly; set=>input.ReadOnly=value; }
+        internal bool IsReadOnly
+        {
+            get=>input.ReadOnly;
+            set
+            {
+                input.ReadOnly=value;
+                input.Cursor=Cursor=value?Cursors.Default:Cursors.IBeam;
+                input.BackColor=value?LockedFill:JerseyFieldDrawing.FallbackFill;
+                input.ForeColor=value?Color.FromArgb(177,196,211):JerseyFieldDrawing.Ink;
+                ClearFabricBrush();Invalidate(true);
+            }
+        }
+        private static readonly Color LockedFill=Color.FromArgb(37,54,70);
         internal void FocusInput() => input.Focus();
 
         internal void EnableRussianPhoneFormat()
@@ -132,7 +144,7 @@ namespace LP_PopovD_App
         {
             if (Width < 3 || Height < 3) return;
             ClearFabricBrush();
-            int inset = Math.Max(12, Height / 3);
+            int inset = Math.Max(12, Height / 2);
             int textHeight = Math.Min(Height - 8, input.PreferredHeight);
             input.Bounds = new Rectangle(inset, (Height - textHeight) / 2,
                 Math.Max(1, Width - inset * 2), Math.Max(1, textHeight));
@@ -171,6 +183,19 @@ namespace LP_PopovD_App
         {
             OnPaintBackground(e);
             base.OnPaint(e);
+            if(input.ReadOnly&&Width>30&&Height>12)
+            {
+                var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+                using var path=JerseyDrawing.Capsule(new RectangleF(1,1,Width-2,Height-2));
+                using var fill=new SolidBrush(LockedFill);
+                using var edge=new Pen(Color.FromArgb(94,117,136),1.2f);
+                g.FillPath(fill,path);g.DrawPath(edge,path);
+                float unit=Math.Clamp(Height*.12f,3,7),x=Height*.29f,y=Height*.5f;
+                using var lockPen=new Pen(Color.FromArgb(177,196,211),Math.Max(1.2f,unit*.23f)){StartCap=LineCap.Round,EndCap=LineCap.Round};
+                g.DrawArc(lockPen,x-unit*.65f,y-unit*1.5f,unit*1.3f,unit*1.7f,180,180);
+                g.DrawRectangle(lockPen,x-unit,y-unit*.4f,unit*2,unit*1.5f);
+                return;
+            }
             if (input.Focused && Width > 12 && Height > 8)
             {
                 // Tab-фокус виден по тонкому индикатору СНИЗУ.
@@ -214,7 +239,10 @@ namespace LP_PopovD_App
             using Bitmap background = new(input.Width, input.Height, PixelFormat.Format32bppPArgb);
             background.SetResolution(96, 96);
             using (Graphics g = Graphics.FromImage(background))
-                form.PaintScene(g, new Rectangle(Left + input.Left, Top + input.Top, input.Width, input.Height));
+            {
+                if(input.ReadOnly)g.Clear(LockedFill);
+                else form.PaintScene(g, new Rectangle(Left + input.Left, Top + input.Top, input.Width, input.Height));
+            }
             IntPtr bitmap = background.GetHbitmap();
             try { fabricBrush = CreatePatternBrush(bitmap); }
             finally { DeleteObject(bitmap); }

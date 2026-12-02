@@ -10,7 +10,7 @@ using MimeKit;
 
 namespace LP_PopovD_App
 {
-    internal enum EmailCodePurpose { Registration, Login, PasswordChange }
+    internal enum EmailCodePurpose { Registration, Login, PasswordChange, AccountChange }
 
     internal sealed record RegistrationProfile(string Last, string First, string Middle,string Phone="")
     {
@@ -225,7 +225,7 @@ namespace LP_PopovD_App
                 throw new InvalidOperationException("SMS не настроены. Укажите HOCKEY_SMS_API_ID.");
             string to=PhoneNumberRules.NormalizeRussian(phone)[1..];
             var fields=new Dictionary<string,string>{{"api_id",key},{"to",to},
-                {"msg",(purpose==EmailCodePurpose.PasswordChange?"Код смены пароля":"Код регистрации")+" Территория хоккея: "+code},{"json","1"}};
+                {"msg",(purpose==EmailCodePurpose.PasswordChange?"Код смены пароля":purpose==EmailCodePurpose.AccountChange?"Код изменения аккаунта":"Код регистрации")+" Территория хоккея: "+code},{"json","1"}};
             string? sender=Environment.GetEnvironmentVariable("HOCKEY_SMS_SENDER");
             if(!string.IsNullOrWhiteSpace(sender))fields["from"]=sender;
             try
@@ -275,7 +275,7 @@ namespace LP_PopovD_App
             message.Subject = "Территория хоккея — код подтверждения";
             message.Body = new TextPart("plain")
             {
-                Text = $"Код для {(purpose == EmailCodePurpose.Registration ? "регистрации" : purpose==EmailCodePurpose.PasswordChange?"смены пароля":"входа")}: {code}\n" +
+                Text = $"Код для {(purpose == EmailCodePurpose.Registration ? "регистрации" : purpose==EmailCodePurpose.PasswordChange?"смены пароля":purpose==EmailCodePurpose.AccountChange?"изменения аккаунта":"входа")}: {code}\n" +
                        "Он действует 10 минут. Никому его не сообщайте.\n" +
                        "Если запрос сделали не вы, проигнорируйте письмо."
             };

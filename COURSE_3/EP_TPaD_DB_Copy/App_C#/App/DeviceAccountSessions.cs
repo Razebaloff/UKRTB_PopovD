@@ -7,6 +7,7 @@ namespace LP_PopovD_App
 {
     internal sealed record SavedDeviceAccount(long Id,string Login)
     {
+        internal string Role {get;init;}="";
         public override string ToString()=>Login;
     }
     internal sealed record AccountDetails(long Id,string Login,string Email,string Role,DateTime RegisteredUtc);
@@ -17,7 +18,10 @@ namespace LP_PopovD_App
     // Windows user (DPAPI CurrentUser) and the configured database.
     internal sealed class DeviceAccountSessions
     {
-        private sealed record Entry(long Id,string Login,byte[] Token);
+        private sealed record Entry(long Id,string Login,byte[] Token)
+        {
+            public string Role{get;init;}="";
+        }
         // V1 stored accounts in insertion order, but had no active account.
         // V2 distinguishes normal shutdown from an explicit sign-out.
         private sealed record Vault(Guid Device,List<Entry> Entries,long? ActiveAccountId=null,int Version=1);
@@ -52,7 +56,7 @@ namespace LP_PopovD_App
                 "TerritoryHockey","sessions-"+Convert.ToHexString(entropy.AsSpan(0,12))+".dat");
             vault=Load();
         }
-        internal IReadOnlyList<SavedDeviceAccount> Accounts=>vault.Entries.Select(x=>new SavedDeviceAccount(x.Id,x.Login)).ToArray();
+        internal IReadOnlyList<SavedDeviceAccount> Accounts=>vault.Entries.Select(x=>new SavedDeviceAccount(x.Id,x.Login){Role=x.Role}).ToArray();
         internal long? ActiveAccountId=>vault.ActiveAccountId;
         private static Vault Empty()=>new(Guid.NewGuid(),new(),null,CurrentVersion);
         private static bool ValidRole(string role)=>role is "user" or "manager" or "administrator";
@@ -160,7 +164,7 @@ namespace LP_PopovD_App
                 }
                 issued=true;
                 var old=vault.Entries.FirstOrDefault(e=>e.Id==actor.Id);
-                var next=new Vault(vault.Device,new[]{new Entry(actor.Id,actor.Login,token)}
+                var next=new Vault(vault.Device,new[]{new Entry(actor.Id,actor.Login,token){Role=actor.Role}}
                     .Concat(vault.Entries.Where(e=>e.Id!=actor.Id)).ToList(),actor.Id,CurrentVersion);
                 await Task.Run(()=>Save(next));
                 vault=next;stored=true;Warning=null;
@@ -200,6 +204,13 @@ namespace LP_PopovD_App
                 if(actor!=null)
                 {
                     if(!ValidRole(actor.Role))throw new InvalidOperationException("Недопустимая роль учётной записи.");
+                    if(entry.Role!=actor.Role||entry.Login!=actor.Login)
+                    {
+                        var updated=vault with{Entries=vault.Entries.Select(e=>e.Id==entry.Id?e with{Role=actor.Role,Login=actor.Login}:e).ToList()};
+                        try{await Task.Run(()=>Save(updated));}catch(Exception error) when(error is IOException or UnauthorizedAccessException or CryptographicException)
+                        {Warning="Не удалось обновить локальные данные аккаунта.";}
+                        vault=updated;
+                    }
                     return actor;
                 }
                 // Invalid/revoked session is never accepted just because its login is stored.
@@ -309,6 +320,40 @@ namespace LP_PopovD_App
             finally{operations.Release();}
         }
         internal bool HasSavedSession(long id)=>vault.Entries.Any(e=>e.Id==id);
+        internal async Task RefreshAccountRolesAsync()
+        {
+            foreach(long id in vault.Entries.Where(e=>!ValidRole(e.Role)).Select(e=>e.Id).ToArray())
+            {
+                try{await ResolveAsync(id);}
+                catch(Exception error){Warning=FailureMessage(error,"Не удалось обновить роль сохранённого аккаунта.");break;}
+            }
+        }
+
+        internal async Task UpdateAccountAsync(long id,HockeyActor old,string login,string email,string phone)
+        {
+            await operations.WaitAsync();
+            try
+            {
+                var entry=vault.Entries.FirstOrDefault(e=>e.Id==id)
+                    ??throw new InvalidOperationException("Сессия завершена. Войдите заново.");
+                await using(var c=await OpenAsync())
+                {
+                    await using(var check=Command(c,"SELECT to_regprocedure('public.hockey_update_account_contact(bigint,uuid,bytea,text,text,text,text,text,text)') IS NOT NULL"))
+                        if(await check.ExecuteScalarAsync() is not true)
+                            throw new InvalidOperationException("Выполните Task26-Account_edit.sql в PostgreSQL.");
+                    await using var cmd=Command(c,"SELECT public.hockey_update_account_contact(@id,@device,@digest,@oldlogin,@oldemail,@oldphone,@login,@email,@phone)",
+                        ("id",id),("device",vault.Device),("digest",SHA256.HashData(entry.Token)),
+                        ("oldlogin",old.Login),("oldemail",old.Email),("oldphone",old.Phone),("login",login),("email",email),("phone",phone));
+                    await cmd.ExecuteNonQueryAsync();
+                }
+                var next=vault with{Entries=vault.Entries.Select(e=>e.Id==id?e with{Login=login,Role=old.Role}:e).ToList()};
+                try{await Task.Run(()=>Save(next));Warning=null;}
+                catch(Exception error) when(error is IOException or UnauthorizedAccessException or CryptographicException)
+                {Warning="Аккаунт сохранён, локальный список обновится при новом входе.";}
+                vault=next;
+            }
+            finally{operations.Release();}
+        }
 
         internal async Task<PasswordRecoveryContacts> RecoveryContactsAsync(long accountId)
         {

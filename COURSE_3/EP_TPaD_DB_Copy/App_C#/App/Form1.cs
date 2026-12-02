@@ -455,6 +455,7 @@ namespace LP_PopovD_App
                 if (target.HasValue) action = () => _ = NavigateAsync(target.Value, Center(button));
                 else if (button == submitButton) action = () => _ = SubmitAuthAsync();
                 else if (button == profileSave) action = SaveProfileSection;
+                else if (button == accountSave) action = SaveAccountSection;
                 else if (button == changePasswordButton) action = OpenPasswordChange;
                 else if (button == registrationContinue) action = ContinueRegistrationProfile;
                 else if (button == switchSelected) action = SwitchSelectedAccount;
@@ -754,7 +755,7 @@ namespace LP_PopovD_App
             ConfigureTabNavigation();
             // Enter на кнопке вызывает именно выбранную Tab кнопку.
             // В формах авторизации Enter в TextBox выполняет Submit.
-            AcceptButton = auth ? submitButton : screen==AppScreen.RegistrationProfile?registrationContinue:screen==AppScreen.Profile?profileSave:screen==AppScreen.SwitchAccount?switchSelected:null;
+            AcceptButton = auth ? submitButton : screen==AppScreen.RegistrationProfile?registrationContinue:screen==AppScreen.Profile?profileSave:screen==AppScreen.Account?accountSave:screen==AppScreen.SwitchAccount?switchSelected:null;
         }
 
         private void ConfigureTabNavigation()
@@ -1015,6 +1016,11 @@ namespace LP_PopovD_App
                         screen=AppScreen.Entry;sceneCache=null;loading=true;
                         HideScreenControls();await LoadSceneAsync();return;
                     }
+                }
+                if(target==AppScreen.SwitchAccount)
+                {
+                    await deviceSessions.RefreshAccountRolesAsync();
+                    if(cache!=surfaces||IsDisposed||Disposing)return;
                 }
                 if(screen==AppScreen.Menu&&ProfileSceneDrawing.IsSection(target))
                     profileButton.SetExpanded(true);

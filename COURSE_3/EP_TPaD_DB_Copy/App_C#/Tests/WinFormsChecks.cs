@@ -143,12 +143,12 @@ internal static class WinFormsChecks
         Array entries=Array.CreateInstance(saved,2);
         entries.SetValue(Make("SavedDeviceAccount",1L,"test-a"),0);
         entries.SetValue(Make("SavedDeviceAccount",2L,"test-b"),1);
-        using var chooser=(ComboBox)Make("DeviceAccountSelector");
+        using var chooser=(Control)Make("DeviceAccountSelector");
         var chooserType=chooser.GetType();
         chooserType.GetMethod("LoadAccounts",flags)!.Invoke(chooser,new object?[]{entries,1L});
         var canSwitch=chooserType.GetProperty("CanSwitch",flags)!;
-        if(chooser.Items.Count!=2||(bool)canSwitch.GetValue(chooser)!)throw new InvalidOperationException("Current account must not be selectable.");
-        chooser.SelectedIndex=1;
+        if((int)chooserType.GetProperty("AccountCount",flags)!.GetValue(chooser)!=2||(bool)canSwitch.GetValue(chooser)!)throw new InvalidOperationException("Current account must not be selectable.");
+        chooserType.GetMethod("SelectIndex",flags)!.Invoke(chooser,new object[]{1});
         if(!(bool)canSwitch.GetValue(chooser)!)throw new InvalidOperationException("Second account unavailable.");
         using var field=(Control)Make("CapsuleInput","Логин","",false,64);
         field.GetType().GetProperty("IsReadOnly",flags)!.SetValue(field,true);
@@ -206,7 +206,13 @@ internal static class WinFormsChecks
         var account=(Array)type.GetField("accountFields",flags)!.GetValue(form)!;
         if(account.Length!=4||account.Cast<Control>().SelectMany(Descendants).OfType<TextBox>().Any(e=>!e.ReadOnly))
             throw new InvalidOperationException("Account data including password notice must be read-only.");
-        return 6;
+        var accountEdit=type.GetMethod("SetAccountEditing",flags)!;
+        accountEdit.Invoke(form,new object[]{true});
+        var accountEdits=account.Cast<Control>().Select(c=>Descendants(c).OfType<TextBox>().Single()).ToArray();
+        if(accountEdits.Take(3).Any(e=>e.ReadOnly)||!accountEdits[3].ReadOnly)
+            throw new InvalidOperationException("Account editing must never unlock password notice.");
+        accountEdit.Invoke(form,new object[]{false});
+        return 7;
     }
 
     private static int DeviceSessionPersistence()
