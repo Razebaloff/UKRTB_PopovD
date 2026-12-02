@@ -107,12 +107,13 @@ internal static class WinFormsChecks
         var expand=profileType.GetMethod("SetExpanded",flags)!;
         var expanded=profileType.GetProperty("Expanded",flags)!;
         var mainCaption=profileType.GetProperty("ShowMainCaption",flags)!;
+        var activate=profileType.GetMethod("Activate",flags)!;
         foreach(int diameter in new[]{124,207,350,465})
         {
             profile.Size=new Size(diameter,diameter);
             expand.Invoke(profile,new object[]{true});
-            if(!(bool)expanded.GetValue(profile)!||(bool)mainCaption.GetValue(profile)!)
-                throw new InvalidOperationException("Original caption must disappear.");
+            if(!(bool)expanded.GetValue(profile)!||(bool)mainCaption.GetValue(profile)!||buttons.Any(b=>!b.Visible))
+                throw new InvalidOperationException("Original caption must disappear and all three actions must become visible.");
             foreach(var button in buttons)
             {
                 Rectangle b=button.Bounds;
@@ -124,8 +125,15 @@ internal static class WinFormsChecks
             if(buttons[0].Bounds.IntersectsWith(buttons[1].Bounds)||buttons[1].Bounds.IntersectsWith(buttons[2].Bounds))
                 throw new InvalidOperationException("Overlapping profile actions.");
             expand.Invoke(profile,new object[]{false});
-            if((bool)expanded.GetValue(profile)!||!(bool)mainCaption.GetValue(profile)!)
+            if((bool)expanded.GetValue(profile)!||!(bool)mainCaption.GetValue(profile)!||buttons.Any(b=>b.Visible))
                 throw new InvalidOperationException("Original profile caption not restored.");
+        }
+        // Each action closes the inline selector before opening its target.
+        for(int i=0;i<3;i++)
+        {
+            expand.Invoke(profile,new object[]{true});
+            activate.Invoke(profile,new object[]{i});
+            if((bool)expanded.GetValue(profile)!)throw new InvalidOperationException("Action left inline menu open.");
         }
         Type saved=app.GetType("LP_PopovD_App.SavedDeviceAccount",true)!;
         Array entries=Array.CreateInstance(saved,2);
@@ -140,7 +148,7 @@ internal static class WinFormsChecks
         using var details=(Form)Make("AccountDetailsForm",Make("AccountDetails",1L,"test-a","a@example.invalid","user",DateTime.UtcNow));
         var fields=Descendants(details).OfType<TextBox>().ToArray();
         if(fields.Length!=5||fields.Any(f=>!f.ReadOnly))throw new InvalidOperationException("Account details must be read only.");
-        return 8;
+        return 11;
     }
 
     private static IEnumerable<Control> Descendants(Control root)

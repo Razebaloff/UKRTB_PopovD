@@ -10,7 +10,7 @@ namespace LP_PopovD_App
     {
         private readonly Button[] actions;
         private Font? actionFont;
-        private bool expanded,keyboardMode,suppressFocus,leaveQueued;
+        private bool expanded,keyboardMode,leaveQueued;
         internal event Action<ProfileMenuAction>? ActionRequested;
         internal bool Expanded=>expanded;
         protected override bool ShowMainCaption=>!expanded;
@@ -99,8 +99,7 @@ namespace LP_PopovD_App
                 // Keep Tab navigation at the original parent rather than a hidden child.
                 if(ContainsFocus&&!Focused&&Visible&&CanFocus)
                 {
-                    suppressFocus=true;
-                    try{Focus();}finally{suppressFocus=false;}
+                    Focus();
                 }
             }
             SuspendLayout();
@@ -136,11 +135,6 @@ namespace LP_PopovD_App
             if(!expanded&&PointerInside()){keyboardMode=false;SetExpanded(true);}
         }
         protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);QueueLeaveCheck();}
-        protected override void OnGotFocus(EventArgs e)
-        {
-            base.OnGotFocus(e);
-            if(!suppressFocus&&!PointerInside()){keyboardMode=true;SetExpanded(true);}
-        }
         protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);QueueLeaveCheck();}
         protected override void OnVisibleChanged(EventArgs e)
         {
@@ -164,12 +158,13 @@ namespace LP_PopovD_App
         // Clicking empty ice is not a fourth action and never opens a hub.
         protected override void OnClick(EventArgs e)
         {
-            if(!expanded)SetExpanded(true);
+            // Keyboard/accessible activation can open the same inline menu.
+            if(!expanded){keyboardMode=!PointerInside();SetExpanded(true);}
         }
 
         protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
         {
-            if(ContainsFocus&&keyData is Keys.Up or Keys.Down or Keys.Left or Keys.Right)
+            if(ContainsFocus&&(keyData is Keys.Up or Keys.Down or Keys.Left or Keys.Right))
             {
                 keyboardMode=true;SetExpanded(true);
                 int current=Array.FindIndex(actions,b=>b.Focused);
@@ -177,7 +172,7 @@ namespace LP_PopovD_App
                 int next=current<0?(backwards?2:0):(current+(backwards?2:1))%3;
                 actions[next].Focus();return true;
             }
-            if(Focused&&keyData is Keys.Enter or Keys.Space)
+            if(Focused&&(keyData is Keys.Enter or Keys.Space))
             {
                 keyboardMode=true;SetExpanded(true);actions[0].Focus();return true;
             }
