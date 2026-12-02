@@ -27,7 +27,7 @@ namespace LP_PopovD_App
         }
         private static HockeyActor Actor(NpgsqlConnection c,string login)
         {
-            using var q=Cmd(c,"SELECT a.id_account,a.login,a.role,coalesce(h.last_name,''),coalesce(h.name,''),coalesce(h.middle_name,''),a.email,coalesce(a.phone,'') FROM public.hockey_account a LEFT JOIN public.human h USING(id_human) WHERE lower(a.login)=lower(@login)",("login",login));
+            using var q=Cmd(c,"SELECT a.id_account,a.login,a.role,coalesce(h.last_name,''),coalesce(h.name,''),coalesce(h.middle_name,''),a.email,coalesce(to_jsonb(a)->>'phone','') FROM public.hockey_account a LEFT JOIN public.human h USING(id_human) WHERE lower(a.login)=lower(@login)",("login",login));
             using var r=q.ExecuteReader();
             if(!r.Read()) throw new InvalidOperationException("Учётная запись не найдена.");
             string role=r.GetString(2);
@@ -44,6 +44,17 @@ namespace LP_PopovD_App
             using var c=Open();
             var actor=Actor(c,login);
             if(expectedRole!=null && actor.Role!=expectedRole)throw new InvalidOperationException("Роль изменилась. Войдите заново.");
+            if(phone!=null)
+            {
+                using var migration=Cmd(c,"SELECT to_regprocedure('public.hockey_save_profile_contact(bigint,text,text,text,text,text)') IS NOT NULL");
+                if(migration.ExecuteScalar() is not true)
+                {
+                    if(!string.IsNullOrWhiteSpace(phone))
+                        throw new InvalidOperationException("Для сохранения телефона выполните Task21-Profile_contact.sql в PostgreSQL.");
+                    // Existing database: name updates remain available without phone.
+                    phone=null;
+                }
+            }
             using var q=phone==null
                 ?Cmd(c,"SELECT public.hockey_save_profile(@a,@l,@f,@m)",("a",actor.Id),("l",last),("f",first),("m",middle))
                 :Cmd(c,"SELECT public.hockey_save_profile_contact(@a,@l,@f,@m,@p,@role)",("a",actor.Id),("l",last),("f",first),("m",middle),
@@ -160,7 +171,7 @@ namespace LP_PopovD_App
             PostgresException { SqlState: "40001" or "40P01" or "55P03" } => "Данные одновременно изменяются. Обновите список и повторите операцию.",
             PostgresException { SqlState: "57014" } => "Время выполнения запроса истекло. Повторите операцию.",
             PostgresException { SqlState: "28P01" or "28000" } => "Не удалось авторизовать подключение к базе данных. Обратитесь к системному администратору.",
-            PostgresException { SqlState: "42P01" or "42883" or "42703" } => "Структура базы данных не соответствует версии приложения. Обратитесь к системному администратору.",
+            PostgresException { SqlState: "42P01" or "42883" or "42703" } p => "Структура базы данных не соответствует версии приложения. Проверьте миграции PostgreSQL (SQLSTATE "+p.SqlState+").",
             PostgresException { SqlState: "3D000" } => "База данных недоступна или не существует. Обратитесь к системному администратору.",
             PostgresException => "База данных отклонила операцию. Обновите данные или обратитесь к системному администратору.",
             NpgsqlException { InnerException: TimeoutException } => "База данных не ответила вовремя. Повторите попытку.",

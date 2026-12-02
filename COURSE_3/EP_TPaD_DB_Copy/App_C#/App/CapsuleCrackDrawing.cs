@@ -13,7 +13,7 @@ namespace LP_PopovD_App
             return Rectangle.Inflate(capsule, margin, margin);
         }
 
-        internal static Bitmap Create(Size size, int seed)
+        internal static Bitmap Create(Size size, int seed,float lengthFactor=1f)
         {
             Rectangle original = new(0, 0, size.Width, size.Height);
             Rectangle bounds = Bounds(original);
@@ -55,7 +55,7 @@ namespace LP_PopovD_App
                     y = cy + (top ? -rad : rad);
                     nx = (random.NextSingle() - .5f) * .45f; ny = top ? -1 : 1;
                 }
-                float tx = -ny, ty = nx, length = rad * (.55f + random.NextSingle() * .88f);
+                float tx = -ny, ty = nx, length = rad * (.55f + random.NextSingle() * .88f)*Math.Clamp(lengthFactor,.1f,1f);
                 PointF[] nodes = new PointF[6];
                 for (int j = 0; j < nodes.Length; j++)
                 {
@@ -85,7 +85,10 @@ namespace LP_PopovD_App
             return layer;
         }
 
-        internal static void Draw(Graphics g, Bitmap layer, Rectangle capsule, float amount)
+        internal static float MaximumRevealPadding(float height,float progress,float lengthFactor)
+            =>height*(.08f+.78f*Math.Clamp(progress,0,1))*Math.Clamp(lengthFactor,.1f,1f);
+
+        internal static void Draw(Graphics g, Bitmap layer, Rectangle capsule, float amount,float lengthFactor=1f)
         {
             if (amount < .003f || capsule.Width < 10 || capsule.Height < 10) return;
             float p = SnowDrawing.Smooth(Math.Clamp(amount, 0, 1));
@@ -94,7 +97,7 @@ namespace LP_PopovD_App
             // Сначала трещины короткие; затем постепенно расходятся
             // наружу от периметра капсулы.
             using GraphicsPath reveal = new(FillMode.Alternate);
-            float outerPad = capsule.Height * (.08f + .78f * p);
+            float outerPad = MaximumRevealPadding(capsule.Height,p,lengthFactor);
             using GraphicsPath outer = JerseyDrawing.Capsule(
                 RectangleF.Inflate(capsule, outerPad, outerPad));
             using GraphicsPath inner = JerseyDrawing.Capsule(

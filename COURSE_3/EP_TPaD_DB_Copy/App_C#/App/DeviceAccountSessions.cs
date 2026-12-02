@@ -117,9 +117,14 @@ namespace LP_PopovD_App
                 if(vault.Entries.Count>=MaxAccounts&&!vault.Entries.Any(e=>e.Id==actor.Id))
                 {Warning="На устройстве сохранено 32 аккаунта. Выйдите из одного из них.";return;}
                 await using(var c=await OpenAsync())
-                await using(var cmd=Command(c,"SELECT public.hockey_issue_device_session(@account,@device,@digest)",
-                    ("account",actor.Id),("device",vault.Device),("digest",SHA256.HashData(token))))
+                {
+                    await using(var check=Command(c,"SELECT to_regprocedure('public.hockey_issue_device_session(bigint,uuid,bytea)') IS NOT NULL"))
+                        if(await check.ExecuteScalarAsync() is not true)
+                        {Warning="Для сохранения входа выполните Task19-Device_sessions.sql в PostgreSQL.";return;}
+                    await using var cmd=Command(c,"SELECT public.hockey_issue_device_session(@account,@device,@digest)",
+                        ("account",actor.Id),("device",vault.Device),("digest",SHA256.HashData(token)));
                     await cmd.ExecuteNonQueryAsync();
+                }
                 issued=true;
                 var old=vault.Entries.FirstOrDefault(e=>e.Id==actor.Id);
                 var next=new Vault(vault.Device,new[]{new Entry(actor.Id,actor.Login,token)}

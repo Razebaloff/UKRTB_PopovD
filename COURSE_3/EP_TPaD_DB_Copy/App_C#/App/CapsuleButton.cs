@@ -14,6 +14,20 @@ namespace LP_PopovD_App
         private Bitmap? crackLayer;
         private Size crackSize;
         private float lastCrackAmount;
+        private float crackLengthFactor=1f;
+        internal float CrackLengthFactor
+        {
+            get=>crackLengthFactor;
+            set
+            {
+                value=Math.Clamp(value,.1f,1f);
+                if(Math.Abs(value-crackLengthFactor)<.001f)return;
+                crackLengthFactor=value;
+                crackLayer?.Dispose();crackLayer=null;
+                if(Parent is Form1 form&&Visible)form.InvalidateCracks(CapsuleCrackDrawing.Bounds(Bounds));
+                Invalidate();
+            }
+        }
         internal float CrackAmount => crackOnHover ? frost.Amount : 0;
 
         internal void PaintCrackedIce(Graphics background)
@@ -24,9 +38,9 @@ namespace LP_PopovD_App
             {
                 crackLayer?.Dispose();
                 crackSize = ClientSize;
-                crackLayer = CapsuleCrackDrawing.Create(ClientSize, 8171);
+                crackLayer = CapsuleCrackDrawing.Create(ClientSize, 8171,crackLengthFactor);
             }
-            CapsuleCrackDrawing.Draw(background, crackLayer, Bounds, CrackAmount);
+            CapsuleCrackDrawing.Draw(background, crackLayer, Bounds, CrackAmount,crackLengthFactor);
         }
         private FrostSpeck[]? frostSpecks;
         private Bitmap? captionLayer;

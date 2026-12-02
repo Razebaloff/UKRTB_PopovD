@@ -38,7 +38,7 @@ namespace LP_PopovD_App
             foreach(var fields in new[]{profileFields,accountFields})
                 for(int i=0;i<fields.Length;i++)
                 {
-                    var b=ProfileSceneDrawing.FieldBounds(i);
+                    var b=ProfileSceneDrawing.FieldBounds(i,ReferenceEquals(fields,accountFields));
                     fields[i].SceneBounds=b;fields[i].SetScale(scale);fields[i].Bounds=ToPixels(b);
                 }
             foreach(var pair in new[]{(profileSave,ProfileSceneDrawing.SaveBounds),(switchSelected,ProfileSceneDrawing.SwitchBounds),(addOtherAccount,ProfileSceneDrawing.AddBounds)})

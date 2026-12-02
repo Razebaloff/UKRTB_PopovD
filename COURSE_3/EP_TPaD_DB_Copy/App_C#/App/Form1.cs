@@ -51,7 +51,7 @@ namespace LP_PopovD_App
         private RegistrationProfile? registrationProfile;
         private string? authenticatedLogin;
         private string? authenticatedRole;
-        private readonly CapsuleButton myOrdersButton,savedAccountsButton;
+        private readonly CapsuleButton myOrdersButton;
         private long? authenticatedAccountId;
         private HockeyActor? successActor;
         private bool IsOrdinaryUser => authenticatedRole == "user";
@@ -99,7 +99,6 @@ namespace LP_PopovD_App
             backButton = new CapsuleButton(crackOnHover: true)
             { Text = "НАЗАД", TabIndex = 5, AccessibleName = "Назад" };
             myOrdersButton = new CapsuleButton { Text = "МОИ ЗАКАЗЫ", AccessibleName = "Мои заказы", Primary = true };
-            savedAccountsButton=new CapsuleButton{Text="СМЕНИТЬ АККАУНТ",AccessibleName="Сменить аккаунт",Primary=true};
             informationPanel = new InformationPanel();
             mapButton = new CapsuleButton { Text = "ОТКРЫТЬ В ЯНДЕКС КАРТАХ", AccessibleName = "Открыть центр в Яндекс Картах", Primary = true };
             siteButton = new CapsuleButton { Text = "САЙТ ЦЕНТРА", AccessibleName = "Открыть сайт центра" };
@@ -107,7 +106,7 @@ namespace LP_PopovD_App
             scheduleBoard.OverlayPaint += PaintScheduleCracks;
             Controls.Add(scheduleBoard);
             foreach (Control control in new Control[] { loginInput, passwordInput, emailInput, codeInput, rememberCheck, submitButton, backButton,
-                informationPanel, mapButton, siteButton, myOrdersButton, savedAccountsButton })
+                informationPanel, mapButton, siteButton, myOrdersButton })
             {
                 control.Visible = false;
                 Controls.Add(control);
@@ -379,11 +378,10 @@ namespace LP_PopovD_App
             SceneSurfaceCache cache = surfaces;
             try
             {
-                AppScreen? target = forcedTarget ?? (button == entryButton ? AppScreen.Login :
+                AppScreen? target = forcedTarget ?? (button == entryButton ? (deviceSessions.Accounts.Count>0?AppScreen.SwitchAccount:AppScreen.Login) :
                     button == registrationButton ? AppScreen.Registration :
                     button == entryScheduleButton || button == scheduleButton || (button == rentButton && IsOrdinaryUser) ? AppScreen.Schedule :
                     button == informationButton ? AppScreen.Information :
-                    button == savedAccountsButton ? AppScreen.SwitchAccount :
                     button == backButton ? BackTarget : null);
                 if (target.HasValue) await cache.GetAsync(new(target.Value));
                 if (button == submitButton && screen == AppScreen.Login)
@@ -648,8 +646,6 @@ namespace LP_PopovD_App
             backButton.SetScale(scale);
             LayoutProfileSections(scale);
             myOrdersButton.SetScale(scale);
-            savedAccountsButton.SetScale(scale);
-            savedAccountsButton.Bounds=ToPixels(new RectangleF(600,680,400,58));
             myOrdersButton.Bounds = ToPixels(new RectangleF(665, 590, 270, 54));
             rentButton.Text = IsOrdinaryUser ? "ЗАКАЗАТЬ\nАРЕНДУ" : "ВСЕ\nЗАКАЗЫ";
             rentButton.AccessibleName = rentButton.Text.Replace('\n', ' ');
@@ -658,13 +654,15 @@ namespace LP_PopovD_App
             backButton.Text = screen == AppScreen.Menu ? "ВЫЙТИ" : "НАЗАД";
             backButton.AccessibleName = backButton.Text;
             submitButton.Bounds = ToPixels(registration ? JerseyDrawing.SubmitBounds : JerseyDrawing.LoginSubmitBounds);
+            backButton.CrackLengthFactor=screen==AppScreen.Profile?.45f:1f;
             backButton.Bounds = screen == AppScreen.Schedule
                 ? new Rectangle(
                     Math.Max(12, (int)(ClientSize.Width * .03125f)),
                     Math.Max(12, (int)(ClientSize.Height * .0578f)),
                     Math.Max(96, (int)(ClientSize.Width * .108f)),
                     Math.Max(36, (int)(ClientSize.Height * .0645f)))
-                : ToPixels(screen is AppScreen.Menu or AppScreen.Information or AppScreen.Profile or AppScreen.Account or AppScreen.SwitchAccount ? RinkDrawing.MenuBackBounds : JerseyDrawing.BackBounds);
+                : ToPixels(ProfileSceneDrawing.IsSection(screen)?ProfileSceneDrawing.BackBounds(screen):
+                    screen is AppScreen.Menu or AppScreen.Information ? RinkDrawing.MenuBackBounds : JerseyDrawing.BackBounds);
         }
 
         private void HideScreenControls()
@@ -681,7 +679,6 @@ namespace LP_PopovD_App
             bool schedule = screen == AppScreen.Schedule;
             bool auth = screen is AppScreen.Login or AppScreen.Registration;
             entryButton.Visible = registrationButton.Visible = entryScheduleButton.Visible = entry;
-            savedAccountsButton.Visible=entry&&deviceSessions.Accounts.Count>0;
             rentButton.Visible = profileButton.Visible = informationButton.Visible = scheduleButton.Visible = menu;
             myOrdersButton.Visible = menu && (IsOrdinaryUser || IsAdministrator);
             Text = menu ? "ТЕРРИТОРИЯ ХОККЕЯ — " + (authenticatedRole switch
@@ -723,7 +720,6 @@ namespace LP_PopovD_App
                 entryButton.TabIndex = 0;
                 registrationButton.TabIndex = 1;
                 entryScheduleButton.TabIndex = 2;
-                savedAccountsButton.TabIndex=3;
             }
             else if (screen == AppScreen.Menu)
             {
@@ -779,7 +775,7 @@ namespace LP_PopovD_App
         private Control[] CurrentTabOrder() => screen switch
         {
             AppScreen.Entry => new Control[]
-                { entryButton, registrationButton, entryScheduleButton, savedAccountsButton },
+                { entryButton, registrationButton, entryScheduleButton },
             AppScreen.Menu => new Control[]
                 { rentButton, profileButton, informationButton, scheduleButton, myOrdersButton, backButton },
             AppScreen.Schedule => new Control[]

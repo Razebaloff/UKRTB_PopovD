@@ -13,19 +13,33 @@ namespace LP_PopovD_App
         internal static readonly RectangleF SwitchBounds=new(555,458,490,58);
         internal static readonly RectangleF AddBounds=new(555,535,490,58);
         internal static readonly RectangleF MessageBounds=new(285,665,1030,27);
-        internal static RectangleF FieldBounds(int row)=>new(590,280+row*79,575,55);
+        internal static readonly RectangleF PanelBounds=new(260,188,1080,505);
+        internal static RectangleF FieldBounds(int row,bool account=false)
+        {
+            // Centre all three account rows as one block inside the panel.
+            const float rowHeight=55,step=79;
+            float top=account?PanelBounds.Top+(PanelBounds.Height-(2*step+rowHeight))/2:280;
+            return new(account?637.5f:590,top+row*step,575,rowHeight);
+        }
+        internal static RectangleF LabelBounds(int row,bool account=false)
+        {
+            RectangleF field=FieldBounds(row,account);
+            return new(field.X-250,field.Y,240,field.Height);
+        }
+        internal static RectangleF BackBounds(AppScreen screen)=>screen==AppScreen.Profile
+            ?new RectangleF(690,720,220,52):RinkDrawing.MenuBackBounds;
         internal static bool IsSection(AppScreen screen)=>screen is AppScreen.Profile or AppScreen.Account or AppScreen.SwitchAccount;
         internal static string Heading(AppScreen screen)=>screen switch
         {AppScreen.Profile=>"ПРОФИЛЬ",AppScreen.Account=>"АККАУНТ",_=>"СМЕНИТЬ АККАУНТ"};
         internal static void Draw(Graphics g,AppScreen screen,bool includeControls)
         {
-            using var body=new LinearGradientBrush(new RectangleF(260,188,1080,505),
+            using var body=new LinearGradientBrush(PanelBounds,
                 Color.FromArgb(248,19,45,65),Color.FromArgb(248,12,34,57),90);
             using var border=new Pen(Color.FromArgb(166,198,219,232),2);
             // A rounded capsule panel echoes the existing controls; a rectangular
             // inner panel gives the fields adequate width at the smallest window.
             using var card=new GraphicsPath();
-            var r=new RectangleF(260,188,1080,505);const float c=38;
+            var r=PanelBounds;const float c=38;
             card.AddArc(r.Left,r.Top,c,c,180,90);card.AddArc(r.Right-c,r.Top,c,c,270,90);
             card.AddArc(r.Right-c,r.Bottom-c,c,c,0,90);card.AddArc(r.Left,r.Bottom-c,c,c,90,90);card.CloseFigure();
             g.FillPath(body,card);g.DrawPath(border,card);
@@ -53,14 +67,15 @@ namespace LP_PopovD_App
                 string[] labels=screen==AppScreen.Profile?ProfileLabels:AccountLabels;
                 for(int i=0;i<labels.Length;i++)
                 {
-                    RectangleF b=FieldBounds(i);
-                    g.DrawString(labels[i],labelFont,pale,new RectangleF(340,b.Y,240,b.Height),left);
+                    bool account=screen==AppScreen.Account;
+                    RectangleF b=FieldBounds(i,account);
+                    g.DrawString(labels[i],labelFont,pale,LabelBounds(i,account),left);
                     Field(g,b);
                 }
                 if(screen==AppScreen.Profile&&includeControls)
                     JerseyDrawing.DrawCapsule(g,SaveBounds,"СОХРАНИТЬ",true);
             }
-            if(includeControls)JerseyDrawing.DrawCapsule(g,RinkDrawing.MenuBackBounds,"НАЗАД",false);
+            if(includeControls)JerseyDrawing.DrawCapsule(g,BackBounds(screen),"НАЗАД",false);
         }
         private static void Field(Graphics g,RectangleF bounds)
         {

@@ -154,7 +154,24 @@ internal static class WinFormsChecks
            (string)rules.Invoke(null,new object[]{""})! != "")throw new InvalidOperationException("Phone normalization failed.");
         try{rules.Invoke(null,new object[]{"123"});throw new InvalidOperationException("Invalid phone accepted.");}
         catch(TargetInvocationException ex) when(ex.InnerException is InvalidOperationException){}
-        return 13;
+        Type drawing=app.GetType("LP_PopovD_App.ProfileSceneDrawing",true)!;
+        Type screens=app.GetType("LP_PopovD_App.AppScreen",true)!;
+        var fieldBounds=drawing.GetMethod("FieldBounds",flags|BindingFlags.Static)!;
+        var labelBounds=drawing.GetMethod("LabelBounds",flags|BindingFlags.Static)!;
+        var panel=(RectangleF)drawing.GetField("PanelBounds",flags|BindingFlags.Static)!.GetValue(null)!;
+        var top=(RectangleF)fieldBounds.Invoke(null,new object[]{0,true})!;
+        var bottom=(RectangleF)fieldBounds.Invoke(null,new object[]{2,true})!;
+        var label=(RectangleF)labelBounds.Invoke(null,new object[]{0,true})!;
+        if(Math.Abs((top.Top+bottom.Bottom)/2-(panel.Top+panel.Height/2))>.01f ||
+           Math.Abs((label.Left+top.Right)/2-(panel.Left+panel.Width/2))>.01f)
+            throw new InvalidOperationException("Account details must be centered in the panel.");
+        var back=(RectangleF)drawing.GetMethod("BackBounds",flags|BindingFlags.Static)!.Invoke(null,new[]{Enum.Parse(screens,"Profile")})!;
+        var save=(RectangleF)drawing.GetField("SaveBounds",flags|BindingFlags.Static)!.GetValue(null)!;
+        Type cracks=app.GetType("LP_PopovD_App.CapsuleCrackDrawing",true)!;
+        float reach=(float)cracks.GetMethod("MaximumRevealPadding",flags|BindingFlags.Static)!.Invoke(null,new object[]{back.Height,1f,.45f})!;
+        if(back.Top-reach<=panel.Bottom || back.Top-reach<=save.Bottom || back.Bottom+reach>800)
+            throw new InvalidOperationException("Profile back cracks overlap contents or canvas edge.");
+        return 15;
     }
 
     private static IEnumerable<Control> Descendants(Control root)
