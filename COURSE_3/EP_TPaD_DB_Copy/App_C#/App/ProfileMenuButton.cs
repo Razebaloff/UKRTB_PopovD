@@ -17,10 +17,11 @@ namespace LP_PopovD_App
                     ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
             }
             protected override void OnPaintBackground(PaintEventArgs e) { }
-            protected override void OnPaint(PaintEventArgs e)
+            protected override void OnPaint(PaintEventArgs e)=>DrawSurface(e.Graphics);
+            internal void DrawSurface(Graphics g)
             {
                 if(Width<3||Height<3)return;
-                var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+                g.SmoothingMode=SmoothingMode.AntiAlias;
                 using var shape=JerseyDrawing.Capsule(new RectangleF(1,1,Width-2,Height-2));
                 using var fill=new SolidBrush(down?Color.FromArgb(10,67,108):
                     hover||Focused?Color.FromArgb(24,113,167):Color.FromArgb(17,91,142));
@@ -120,6 +121,26 @@ namespace LP_PopovD_App
             oldFont?.Dispose();
         }
         protected override void OnResize(EventArgs e){base.OnResize(e);LayoutActions();}
+
+        // Render the circle and children with their precise regions directly;
+        // no HWND DrawToBitmap/WM_PRINT rectangle is used for this control.
+        internal void DrawSnapshot(Graphics graphics)
+        {
+            using(var paint=new PaintEventArgs(graphics,ClientRectangle))
+                base.OnPaint(paint);
+            if(!expanded)return;
+            foreach(var button in actions.OfType<ProfileActionButton>())
+            {
+                var state=graphics.Save();
+                try
+                {
+                    graphics.TranslateTransform(button.Left,button.Top);
+                    if(button.Region!=null)graphics.SetClip(button.Region,CombineMode.Intersect);
+                    button.DrawSurface(graphics);
+                }
+                finally{graphics.Restore(state);}
+            }
+        }
 
         private bool PointerInside()
         {

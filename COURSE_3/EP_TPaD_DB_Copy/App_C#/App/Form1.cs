@@ -877,7 +877,12 @@ namespace LP_PopovD_App
                 tile.SetResolution(96, 96);
                 try
                 {
-                    control.DrawToBitmap(tile, new Rectangle(Point.Empty, control.Size));
+                    if(control is ProfileMenuButton profile)
+                    {
+                        using Graphics detail=Graphics.FromImage(tile);
+                        profile.DrawSnapshot(detail);
+                    }
+                    else control.DrawToBitmap(tile, new Rectangle(Point.Empty, control.Size));
                     // DrawToBitmap does not guarantee HWND Region clipping. Composite
                     // only the actual shape, never its rectangular backing tile.
                     DrawControlSnapshot(g,tile,control.Bounds,control.Region);

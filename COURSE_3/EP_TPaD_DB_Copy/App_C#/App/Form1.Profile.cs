@@ -171,7 +171,7 @@ namespace LP_PopovD_App
             if(Busy||screen!=AppScreen.SwitchAccount||accountSelector.SelectedAccount is not SavedDeviceAccount selected)return;
             if(MessageBox.Show(this,"Завершить сессию выбранного аккаунта? Для следующего входа потребуется пароль и код.",
                 "Выход из аккаунта",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
-            var cache=surfaces;bool current=authenticatedAccountId==selected.Id,completed=false;
+            bool current=authenticatedAccountId==selected.Id,completed=false;
             preparingAction=true;
             switchSelected.Enabled=addOtherAccount.Enabled=terminateSelectedAccount.Enabled=accountSelector.Enabled=false;
             try

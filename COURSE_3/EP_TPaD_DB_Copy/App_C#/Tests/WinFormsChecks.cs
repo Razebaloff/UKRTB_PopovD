@@ -214,6 +214,11 @@ internal static class WinFormsChecks
                 .GetAwaiter().GetResult();
             object signedOut=Make();
             if(active.GetValue(signedOut)!=null||Count(signedOut)!=3)throw new InvalidOperationException("Returning to entry must retain accounts without auto-activation.");
+            bool reselected=Task.Run(async()=>await (Task<bool>)type.GetMethod("SetActiveAsync",flags)!.Invoke(signedOut,new object[]{3L})!)
+                .GetAwaiter().GetResult();
+            object managerOrAdmin=Make();
+            if(!reselected||(long?)active.GetValue(managerOrAdmin)!=3||Count(managerOrAdmin)!=3)
+                throw new InvalidOperationException("Changing role after returning to entry lost another account.");
             save.Invoke(signedOut,new[]{State(null,1)});
             object legacy=Make();
             if((long?)active.GetValue(legacy)!=1||Count(legacy)!=3)throw new InvalidOperationException("Legacy session migration failed.");
