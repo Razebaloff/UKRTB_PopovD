@@ -43,6 +43,21 @@ Check(slots.All(slot => slot.End <= TrainingSchedule.Closing),
 Check(TrainingSchedule.MondayOf(new DateTime(2026, 11, 1)) ==
     new DateTime(2026, 10, 26), "Неделя начинается с понедельника.");
 
+// A Wednesday opening shows Wed–Sun; elapsed Wednesday cells are not selectable.
+DateTime wednesday=new(2026,12,2,12,48,0);
+DateTime week=TrainingSchedule.MondayOf(wednesday);
+Check(TrainingSchedule.VisibleDays(week,wednesday,false).SequenceEqual(new[]{2,3,4,5,6}),"Клиент видит только дни с будущими сеансами.");
+Check(!TrainingSchedule.IsFuture(wednesday,0,wednesday)&&TrainingSchedule.IsFuture(wednesday,5,wednesday),"Прошлые и будущие сеансы различаются по началу.");
+Check(TrainingSchedule.Status(wednesday,0,wednesday,true)=="ПРОШЛО","Завершённая бронь не обозначается как занято.");
+Check(TrainingSchedule.Status(wednesday,5,wednesday,true)=="БРОНЬ","Будущая бронь.");
+Check(TrainingSchedule.Status(wednesday,5,wednesday,false)=="СВОБОДНО","Будущий свободный сеанс.");
+Check(TrainingSchedule.VisibleDays(week,wednesday,true).Length==7,"История сотрудников сохраняется.");
+DateTime sunday=new(2026,12,6,20,45,0);
+Check(TrainingSchedule.FirstFutureWeek(sunday)==new DateTime(2026,12,7),"После последнего сеанса недели открывается следующая.");
+Check(TrainingSchedule.VisibleDays(week,sunday,false).Length==0,"Прошедшая неделя скрыта.");
+DateTime sundayMorning=new(2026,12,6,9,10,0);
+Check(TrainingSchedule.VisibleSlots(week,sundayMorning,false).SequenceEqual(Enumerable.Range(2,9)),"В воскресенье скрываются начавшиеся строки.");
+Check(TrainingSchedule.Status(wednesday,0,new DateTime(2026,12,2,8,30,0),true)=="ИДЁТ","Текущий сеанс отличается от завершённого.");
 StickAnimationState sticks = new();
 int actions = 0;
 Check(sticks.TryBegin(() => actions++), "Клюшки запускаются.");

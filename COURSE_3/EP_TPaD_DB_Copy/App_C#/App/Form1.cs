@@ -51,7 +51,7 @@ namespace LP_PopovD_App
         private RegistrationProfile? registrationProfile;
         private string? authenticatedLogin;
         private string? authenticatedRole;
-        private readonly CapsuleButton myOrdersButton;
+        private readonly CapsuleButton myOrdersButton,loginSavedAccountsButton;
         private long? authenticatedAccountId;
         private HockeyActor? successActor;
         private bool IsOrdinaryUser => authenticatedRole == "user";
@@ -99,6 +99,7 @@ namespace LP_PopovD_App
             backButton = new CapsuleButton(crackOnHover: true)
             { Text = "НАЗАД", TabIndex = 5, AccessibleName = "Назад" };
             myOrdersButton = new CapsuleButton { Text = "МОИ ЗАКАЗЫ", AccessibleName = "Мои заказы", Primary = true };
+            loginSavedAccountsButton=new CapsuleButton{Text="СОХРАНЁННЫЕ АККАУНТЫ",AccessibleName="Сохранённые аккаунты"};
             informationPanel = new InformationPanel();
             mapButton = new CapsuleButton { Text = "ОТКРЫТЬ В ЯНДЕКС КАРТАХ", AccessibleName = "Открыть центр в Яндекс Картах", Primary = true };
             siteButton = new CapsuleButton { Text = "САЙТ ЦЕНТРА", AccessibleName = "Открыть сайт центра" };
@@ -106,7 +107,7 @@ namespace LP_PopovD_App
             scheduleBoard.OverlayPaint += PaintScheduleCracks;
             Controls.Add(scheduleBoard);
             foreach (Control control in new Control[] { loginInput, passwordInput, emailInput, codeInput, rememberCheck, submitButton, backButton,
-                informationPanel, mapButton, siteButton, myOrdersButton })
+                informationPanel, mapButton, siteButton, myOrdersButton,loginSavedAccountsButton })
             {
                 control.Visible = false;
                 Controls.Add(control);
@@ -405,7 +406,8 @@ namespace LP_PopovD_App
             SceneSurfaceCache cache = surfaces;
             try
             {
-                AppScreen? target = forcedTarget ?? (button == entryButton ? (deviceSessions.Accounts.Count>0?AppScreen.SwitchAccount:AppScreen.Login) :
+                AppScreen? target = forcedTarget ?? (button == entryButton ? AppScreen.Login :
+                    button == loginSavedAccountsButton ? AppScreen.SwitchAccount :
                     button == registrationButton ? AppScreen.Registration :
                     button == entryScheduleButton || button == scheduleButton || (button == rentButton && IsOrdinaryUser) ? AppScreen.Schedule :
                     button == informationButton ? AppScreen.Information :
@@ -674,6 +676,8 @@ namespace LP_PopovD_App
             submitButton.SetScale(scale);
             backButton.SetScale(scale);
             LayoutProfileSections(scale);
+            loginSavedAccountsButton.SetScale(scale);
+            loginSavedAccountsButton.Bounds=ToPixels(new RectangleF(600,721,400,52));
             myOrdersButton.SetScale(scale);
             myOrdersButton.Bounds = ToPixels(new RectangleF(665, 590, 270, 54));
             rentButton.Text = IsOrdinaryUser ? "ЗАКАЗАТЬ\nАРЕНДУ" : "ВСЕ\nЗАКАЗЫ";
@@ -732,6 +736,7 @@ namespace LP_PopovD_App
             codeInput.Visible = (screen == AppScreen.Login && loginFlow.CodeRequested) ||
                 (screen == AppScreen.Registration && accounts.RegistrationCodeRequested);
             rememberCheck.Visible = screen == AppScreen.Login;
+            loginSavedAccountsButton.Visible=screen==AppScreen.Login&&!loginFlow.CodeRequested&&deviceSessions.Accounts.Count>0;
             backButton.Visible = !entry;
             ShowProfileSections();
             ConfigureTabNavigation();
@@ -787,6 +792,7 @@ namespace LP_PopovD_App
                 if (!registration)
                     rememberCheck.TabIndex = next++;
                 submitButton.TabIndex = next++;
+                if(!registration&&!loginFlow.CodeRequested)loginSavedAccountsButton.TabIndex=next++;
                 backButton.TabIndex = next;
             }
 
@@ -819,7 +825,7 @@ namespace LP_PopovD_App
             AppScreen.Login when loginFlow.CodeRequested => new Control[]
                 { loginInput, passwordInput, codeInput, rememberCheck, submitButton, backButton },
             _ => new Control[]
-                { loginInput, passwordInput, rememberCheck, submitButton, backButton }
+                { loginInput, passwordInput, rememberCheck, submitButton,loginSavedAccountsButton, backButton }
         };
 
         internal bool MoveFocusByTab(bool backwards)
@@ -1009,7 +1015,7 @@ namespace LP_PopovD_App
                 if(sectionActor!=null)SetSectionActor(sectionActor);
                 if(target==AppScreen.SwitchAccount)
                 {
-                    switchReturnScreen=screen==AppScreen.Menu?AppScreen.Menu:AppScreen.Entry;
+                    switchReturnScreen=screen==AppScreen.Menu?AppScreen.Menu:screen==AppScreen.Login?AppScreen.Login:AppScreen.Entry;
                     ReloadAccountSelector();
                     profileMessage=deviceSessions.Warning??(deviceSessions.Accounts.Count==0?"Нет сохранённых входов. Войдите в другой аккаунт.":"");
                 }
@@ -1022,6 +1028,7 @@ namespace LP_PopovD_App
                     scheduleReturnScreen = screen;
                     scheduleBoard.Login = screen == AppScreen.Menu ? authenticatedLogin : null;
                     scheduleBoard.BookingEnabled = scheduleBoard.Login != null && IsOrdinaryUser;
+                    scheduleBoard.OpenSchedule(showHistory:screen==AppScreen.Menu&&authenticatedRole is ("manager" or "administrator"));
                     await scheduleBoard.ReloadAsync();
                     if(cache!=surfaces||IsDisposed||Disposing)return;
                     scheduleBoard.SuggestedTenant = scheduleBoard.Login ?? "";

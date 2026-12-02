@@ -67,12 +67,12 @@ namespace LP_PopovD_App
             long actor=string.IsNullOrWhiteSpace(login)?0:Actor(c,login).Id;
             using var q=Cmd(c, """
                 SELECT b.id_booking,b.booking_date,b.slot,sum(z.zone)::int,
-                       CASE WHEN b.id_account=@actor THEN b.tenant ELSE 'Занято' END,b.created_utc,b.id_account=@actor
+                       CASE WHEN b.id_account=@actor THEN b.tenant ELSE 'Бронь' END,b.created_utc,b.id_account=@actor
                 FROM public.hockey_booking b JOIN public.hockey_booking_zone z USING(id_booking)
                 WHERE z.active AND b.booking_date>=@from AND b.booking_date<@to AND z.booking_date>=@from AND z.booking_date<@to
                 GROUP BY b.id_booking
                 UNION ALL
-                SELECT md5(d.day::text||':'||g.slot::text||':'||t.zone::text)::uuid,d.day::date,g.slot,t.zone::int,'Занято',now(),false
+                SELECT md5(d.day::text||':'||g.slot::text||':'||t.zone::text)::uuid,d.day::date,g.slot,t.zone::int,'Бронь',now(),false
                 FROM generate_series(CAST(@from AS timestamp),CAST(@to AS timestamp)-interval '1 day',interval '1 day') d(day)
                 CROSS JOIN generate_series(0,10) g(slot)
                 CROSS JOIN public.hockey_zone_tariff t

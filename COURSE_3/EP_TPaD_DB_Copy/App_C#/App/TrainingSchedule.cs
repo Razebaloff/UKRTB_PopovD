@@ -28,6 +28,26 @@ namespace LP_PopovD_App
             return slots.AsReadOnly();
         }
 
+        internal static DateTime StartAt(DateTime date,int slot)=>date.Date.Add(Slots[slot].Start.ToTimeSpan());
+        internal static DateTime EndAt(DateTime date,int slot)=>date.Date.Add(Slots[slot].End.ToTimeSpan());
+        internal static bool IsFuture(DateTime date,int slot,DateTime now)=>StartAt(date,slot)>now;
+        internal static string Status(DateTime date,int slot,DateTime now,bool booked)
+            =>EndAt(date,slot)<=now?"ПРОШЛО":StartAt(date,slot)<=now?"ИДЁТ":booked?"БРОНЬ":"СВОБОДНО";
+
+        // The current week can have no upcoming slots late on Sunday.
+        internal static DateTime FirstFutureWeek(DateTime now)
+        {
+            DateTime monday=MondayOf(now);
+            return IsFuture(monday.AddDays(6),Slots.Count-1,now)?monday:monday.AddDays(7);
+        }
+        internal static int[] VisibleDays(DateTime monday,DateTime now,bool showHistory)
+            =>Enumerable.Range(0,7).Where(day=>showHistory||IsFuture(monday.AddDays(day),Slots.Count-1,now)).ToArray();
+        internal static int[] VisibleSlots(DateTime monday,DateTime now,bool showHistory)
+        {
+            var days=VisibleDays(monday,now,showHistory);
+            return Enumerable.Range(0,Slots.Count)
+                .Where(slot=>showHistory||days.Any(day=>IsFuture(monday.AddDays(day),slot,now))).ToArray();
+        }
         internal static DateTime MondayOf(DateTime day) =>
             day.Date.AddDays(-(((int)day.DayOfWeek + 6) % 7));
     }

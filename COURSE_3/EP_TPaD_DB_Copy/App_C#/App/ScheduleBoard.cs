@@ -8,7 +8,7 @@ namespace LP_PopovD_App
     internal sealed class ScheduleBoard : Control
     {
         private const float LogicalWidth = 1600, LogicalHeight = 900;
-        private const float TableLeft = 48, DaysLeft = 188, DayWidth = 194;
+        private const float TableLeft = 48, DaysLeft = 188;
         private const float DayHeaderTop = 202, RowTop = 274, RowHeight = 44;
         private const float TableWidth = 1498;
         private static readonly RectangleF PreviousWeek = new(1360, 151, 72, 40);
@@ -36,7 +36,41 @@ namespace LP_PopovD_App
         private string message = "", dataError = "";
         private Bitmap? contentCache, footerCache;
         internal event Action<Graphics>? OverlayPaint;
-        private bool contentDirty = true, bookingEnabled;
+        private bool contentDirty = true, bookingEnabled,showHistory;
+        private DateTime viewNow=CentreNow;
+        private int[] visibleDays=Enumerable.Range(0,7).ToArray();
+        private int[] visibleSlots=Enumerable.Range(0,TrainingSchedule.Slots.Count).ToArray();
+        private float DayWidth=>1358f/Math.Max(1,visibleDays.Length);
+        private bool HasSelection=>visibleDays.Contains(selectedDay)&&visibleSlots.Contains(selectedSlot)&&
+            (showHistory||TrainingSchedule.IsFuture(SelectedDate,selectedSlot,viewNow));
+        private bool CanPrevious=>showHistory||monday>TrainingSchedule.FirstFutureWeek(viewNow);
+
+        internal void OpenSchedule(bool showHistory)
+        {
+            this.showHistory=showHistory;
+            viewNow=CentreNow;
+            monday=showHistory?TrainingSchedule.MondayOf(viewNow):TrainingSchedule.FirstFutureWeek(viewNow);
+            selectedDay=monday==TrainingSchedule.MondayOf(viewNow)?((int)viewNow.DayOfWeek+6)%7:0;
+            selectedSlot=0;message="";hover=new(-1,-1);tip.SetToolTip(this,"");
+            RebuildView();ContentChanged();
+        }
+
+        private void RebuildView()
+        {
+            if(!showHistory&&monday<TrainingSchedule.FirstFutureWeek(viewNow))monday=TrainingSchedule.FirstFutureWeek(viewNow);
+            visibleDays=TrainingSchedule.VisibleDays(monday,viewNow,showHistory);
+            visibleSlots=TrainingSchedule.VisibleSlots(monday,viewNow,showHistory);
+            if(!visibleDays.Contains(selectedDay))selectedDay=visibleDays.FirstOrDefault();
+            if(!visibleSlots.Contains(selectedSlot)||(!showHistory&&!TrainingSchedule.IsFuture(SelectedDate,selectedSlot,viewNow)))
+                selectedSlot=visibleSlots.FirstOrDefault(slot=>showHistory||TrainingSchedule.IsFuture(SelectedDate,slot,viewNow));
+        }
+
+        private void MoveWeek(int direction)
+        {
+            if(direction<0&&!CanPrevious)return;
+            monday=monday.AddDays(direction*7);
+            selectedDay=0;selectedSlot=0;RebuildView();
+        }
         private long lastMinute = CentreNow.Ticks / TimeSpan.TicksPerMinute;
         private long requestVersion;
         private readonly SemaphoreSlim reloadGate=new(1,1);
@@ -48,9 +82,11 @@ namespace LP_PopovD_App
         private readonly Dictionary<(DateTime,int,int),TrainingBooking> occupancy=new();
         internal void RefreshTime()
         {
-            long minute = CentreNow.Ticks / TimeSpan.TicksPerMinute;
+            DateTime now=CentreNow;
+            long minute = now.Ticks / TimeSpan.TicksPerMinute;
             if (minute == lastMinute) return;
-            lastMinute = minute;
+            lastMinute = minute;viewNow=now;
+            RebuildView();
             if (Visible) Reload();
             ContentChanged();
         }
@@ -167,13 +203,14 @@ namespace LP_PopovD_App
         private TrainingBooking? At(DateTime date, int slot, int zone) =>
             dataError.Length > 0 ? null : occupancy.GetValueOrDefault((date.Date,slot,zone));
         private bool Started(DateTime date, int slot) =>
-            date.Date.Add(TrainingSchedule.Slots[slot].Start.ToTimeSpan()) <= CentreNow;
-        private bool Available(int zones) => bookingEnabled && dataError.Length == 0 && !Started(SelectedDate, selectedSlot) &&
+            !TrainingSchedule.IsFuture(date,slot,CentreNow);
+        private bool Available(int zones) => bookingEnabled && HasSelection && dataError.Length == 0 && !Started(SelectedDate, selectedSlot) &&
             ((zones&1)==0||At(SelectedDate,selectedSlot,1)==null)&&((zones&2)==0||At(SelectedDate,selectedSlot,2)==null);
         private TrainingBooking? SelectedBooking
         {
             get
             {
+                if(!HasSelection||Started(SelectedDate,selectedSlot))return null;
                 if (selectedZones != 3) return At(SelectedDate, selectedSlot, selectedZones);
                 TrainingBooking? first = At(SelectedDate, selectedSlot, 1);
                 return first != null && At(SelectedDate, selectedSlot, 2)?.Id == first.Id ? first : null;
@@ -184,11 +221,14 @@ namespace LP_PopovD_App
 
         private string OccupancySummary()
         {
-            if (dataError.Length > 0) return "Данные о занятости недоступны.";
+            if (dataError.Length > 0) return "Данные о бронировании недоступны.";
+            if(!HasSelection)return "Нет доступных будущих сеансов.";
+            if(Started(SelectedDate,selectedSlot))
+                return TrainingSchedule.Status(SelectedDate,selectedSlot,viewNow,false)=="ПРОШЛО"?"Сеанс завершён.":"Сеанс уже начался.";
             TrainingBooking? first = At(SelectedDate, selectedSlot, 1), second = At(SelectedDate, selectedSlot, 2);
             if (!bookingEnabled)
-                return "Зона 1: " + (first == null ? "свободна" : "занята") +
-                    "   ·   Зона 2: " + (second == null ? "свободна" : "занята");
+                return "Зона 1: " + (first == null ? "свободна" : "бронь") +
+                    "   ·   Зона 2: " + (second == null ? "свободна" : "бронь");
             if (first != null && first.Id == second?.Id) return "Обе зоны: " + first.Tenant;
             return "Зона 1: " + (first?.Tenant ?? "свободна") + "   ·   Зона 2: " + (second?.Tenant ?? "свободна");
         }
@@ -270,52 +310,60 @@ namespace LP_PopovD_App
                 using Pen grid = new(Color.FromArgb(42, 143, 190, 218), 1);
 
                 Label(g, bookingEnabled ? "РАСПИСАНИЕ И АРЕНДА" : "РАСПИСАНИЕ ЗАНЯТИЙ", title, white, new(252, 38, 970, 61), StringAlignment.Near);
-                Label(g, "ДВЕ ТРЕНИРОВОЧНЫЕ ЗОНЫ  ·  СЕАНСЫ ПО 60 МИНУТ", normal, pale,
+                Label(g, "ДВЕ ТРЕНИРОВОЧНЫЕ ЗОНЫ НА ВЫБОР  ·  СЕАНСЫ ПО 60 МИНУТ", normal, pale,
                     new(254, 105, 900, 30), StringAlignment.Near);
                 Label(g, "● СВОБОДНО", small, freeInk, new(52, 151, 160, 40), StringAlignment.Near);
-                Label(g, "● ЗАНЯТО", small, busyInk, new(227, 151, 140, 40), StringAlignment.Near);
+                Label(g, "● БРОНЬ", small, busyInk, new(227, 151, 140, 40), StringAlignment.Near);
                 Label(g, "Выберите ячейку зоны", normal, pale, new(397, 151, 460, 40), StringAlignment.Near);
                 ActionButton(g, TodayButton, "СЕГОДНЯ", normal, pale, false);
-                Label(g, $"{monday:dd.MM} — {monday.AddDays(6):dd.MM.yyyy}", medium, white, new(1044, 151, 302, 40));
-                ActionButton(g, PreviousWeek, "‹", medium, white, false);
+                Label(g, $"{monday.AddDays(visibleDays.FirstOrDefault()):dd.MM} — {monday.AddDays(6):dd.MM.yyyy}", medium, white, new(1044, 151, 302, 40));
+                ActionButton(g, PreviousWeek, "‹", medium, CanPrevious?white:muted, false);
                 ActionButton(g, NextWeek, "›", medium, white, false);
 
                 using SolidBrush header = new(Color.FromArgb(100, 34, 91, 129));
                 g.FillRectangle(header, TableLeft, DayHeaderTop, TableWidth, RowTop - DayHeaderTop);
                 Label(g, "ВРЕМЯ", medium, white, new(TableLeft, DayHeaderTop, DaysLeft - TableLeft, 72));
-                for (int day = 0; day < 7; day++)
+                for (int column=0;column<visibleDays.Length;column++)
                 {
-                    float x = DaysLeft + day * DayWidth;
-                    DateTime date = monday.AddDays(day);
+                    float x = DaysLeft + column * DayWidth;
+                    DateTime date = monday.AddDays(visibleDays[column]);
                     Label(g, date.ToString("ddd", russian).ToUpper(russian) + $"  {date:dd.MM}", medium,
                         date == CentreNow.Date ? freeInk : white, new(x, DayHeaderTop, DayWidth, 42));
                     Label(g, "ЗОНА 1", small, pale, new(x, DayHeaderTop + 42, DayWidth / 2, 28));
                     Label(g, "ЗОНА 2", small, pale, new(x + DayWidth / 2, DayHeaderTop + 42, DayWidth / 2, 28));
                 }
-                for (int slot = 0; slot < TrainingSchedule.Slots.Count; slot++)
+                for(int row=0;row<visibleSlots.Length;row++)
                 {
-                    float y = RowTop + slot * RowHeight;
-                    if (slot % 2 == 0) g.FillRectangle(rowFill, TableLeft, y, TableWidth, RowHeight);
-                    Label(g, TrainingSchedule.Slots[slot].Label, normal, white, new(TableLeft, y, DaysLeft - TableLeft, RowHeight));
-                    for (int day = 0; day < 7; day++)
-                        for (int zone = 0; zone < 2; zone++)
+                    int slot=visibleSlots[row];
+                    float y=RowTop+row*RowHeight;
+                    if(row%2==0)g.FillRectangle(rowFill,TableLeft,y,TableWidth,RowHeight);
+                    Label(g,TrainingSchedule.Slots[slot].Label,normal,white,new(TableLeft,y,DaysLeft-TableLeft,RowHeight));
+                    for(int column=0;column<visibleDays.Length;column++)
+                    {
+                        DateTime date=monday.AddDays(visibleDays[column]);
+                        // Keep the grid aligned for later days, but never render a
+                        // selectable session in the elapsed part of today's column.
+                        if(!showHistory&&!TrainingSchedule.IsFuture(date,slot,viewNow))continue;
+                        for(int zone=0;zone<2;zone++)
                         {
-                            RectangleF cell = new(DaysLeft + day * DayWidth + zone * DayWidth / 2 + 4,
-                                y + 5, DayWidth / 2 - 8, RowHeight - 10);
-                            TrainingBooking? booking = At(monday.AddDays(day), slot, 1 << zone);
-                            bool past = Started(monday.AddDays(day), slot);
-                            using GraphicsPath pill = Rounded(cell, 6);
-                            using SolidBrush fill = new(booking != null ? Color.FromArgb(74, 132, 57, 70)
-                                : past ? Color.FromArgb(28, 90, 113, 135) : Color.FromArgb(38, 41, 156, 145));
-                            g.FillPath(fill, pill);
-                            Label(g, booking != null ? "ЗАНЯТО" : past ? "ПРОШЛО" : dataError.Length > 0 ? "ОШИБКА" : "СВОБОДНО",
-                                small, booking != null ? busyInk : past || dataError.Length > 0 ? muted : freeInk, cell);
+                            RectangleF cell=new(DaysLeft+column*DayWidth+zone*DayWidth/2+4,
+                                y+5,DayWidth/2-8,RowHeight-10);
+                            TrainingBooking? booking=At(date,slot,1<<zone);
+                            string status=TrainingSchedule.Status(date,slot,viewNow,booking!=null);
+                            if(dataError.Length>0&&status is not ("ПРОШЛО" or "ИДЁТ"))status="ОШИБКА";
+                            bool past=status is "ПРОШЛО" or "ИДЁТ";
+                            using GraphicsPath pill=Rounded(cell,6);
+                            using SolidBrush fill=new(past||dataError.Length>0?Color.FromArgb(28,90,113,135):
+                                booking!=null?Color.FromArgb(74,132,57,70):Color.FromArgb(38,41,156,145));
+                            g.FillPath(fill,pill);
+                            Label(g,status,small,past||dataError.Length>0?muted:booking!=null?busyInk:freeInk,cell);
                         }
-                    g.DrawLine(grid, TableLeft, y + RowHeight, TableLeft + TableWidth, y + RowHeight);
+                    }
+                    g.DrawLine(grid,TableLeft,y+RowHeight,TableLeft+TableWidth,y+RowHeight);
                 }
-                for (int day = 0; day <= 7; day++)
-                    g.DrawLine(grid, DaysLeft + day * DayWidth, DayHeaderTop,
-                        DaysLeft + day * DayWidth, RowTop + TrainingSchedule.Slots.Count * RowHeight);
+                for(int column=0;column<=visibleDays.Length;column++)
+                    g.DrawLine(grid,DaysLeft+column*DayWidth,DayHeaderTop,
+                        DaysLeft+column*DayWidth,RowTop+visibleSlots.Length*RowHeight);
 
 
             }
@@ -332,18 +380,22 @@ namespace LP_PopovD_App
                 g.ScaleTransform(Width / LogicalWidth, Height / LogicalHeight);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 using Pen accent = new(Color.FromArgb(215, 126, 218, 255), Focused ? 2.1f : 1.35f);
+                int column=Array.IndexOf(visibleDays,selectedDay),row=Array.IndexOf(visibleSlots,selectedSlot);
+                if(HasSelection&&column>=0&&row>=0)
+                {
                 using GraphicsPath day = Rounded(new RectangleF(
-                    DaysLeft + selectedDay * DayWidth + 3, DayHeaderTop + 2,
+                    DaysLeft + column * DayWidth + 3, DayHeaderTop + 2,
                     DayWidth - 6, RowTop - DayHeaderTop - 4), 7);
                 g.DrawPath(accent, day);
                 for (int zone = 0; zone < 2; zone++)
                 {
                     if ((selectedZones & (1 << zone)) == 0) continue;
-                    RectangleF cell = new(DaysLeft + selectedDay * DayWidth +
-                        zone * DayWidth / 2 + 4, RowTop + selectedSlot * RowHeight + 5,
+                    RectangleF cell = new(DaysLeft + column * DayWidth +
+                        zone * DayWidth / 2 + 4, RowTop + row * RowHeight + 5,
                         DayWidth / 2 - 8, RowHeight - 10);
                     using GraphicsPath pill = Rounded(cell, 6);
                     g.DrawPath(accent, pill);
+                }
                 }
             }
             finally { g.Restore(state); }
@@ -412,7 +464,7 @@ namespace LP_PopovD_App
                 }
                 Label(g, dataError.Length > 0 ? dataError : message.Length > 0 ? message :
                     bookingEnabled ? "ЗАКАЗЫ СОХРАНЯЮТСЯ В БАЗЕ ДАННЫХ." :
-                    "ТОЛЬКО ПРОСМОТР. ДАННЫЕ ИЗ POSTGRESQL.",
+                    "",
                     normal, dataError.Length > 0 ? busyInk : pale, new(52, 861, 1490, 27), StringAlignment.Near);
         }
 
@@ -432,12 +484,13 @@ namespace LP_PopovD_App
         private bool CellAt(PointF p, out int day, out int slot, out int zone)
         {
             day = slot = zone = 0;
-            if (p.X < DaysLeft || p.X >= DaysLeft + DayWidth * 7 || p.Y < RowTop ||
-                p.Y >= RowTop + RowHeight * TrainingSchedule.Slots.Count) return false;
-            day = (int)((p.X - DaysLeft) / DayWidth);
-            slot = (int)((p.Y - RowTop) / RowHeight);
-            zone = (p.X - DaysLeft - day * DayWidth) < DayWidth / 2 ? 1 : 2;
-            return true;
+            if(p.X<DaysLeft||p.X>=DaysLeft+DayWidth*visibleDays.Length||p.Y<RowTop||
+                p.Y>=RowTop+RowHeight*visibleSlots.Length)return false;
+            int column=(int)((p.X-DaysLeft)/DayWidth),row=(int)((p.Y-RowTop)/RowHeight);
+            if(column>=visibleDays.Length||row>=visibleSlots.Length)return false;
+            day=visibleDays[column];slot=visibleSlots[row];
+            zone=(p.X-DaysLeft-column*DayWidth)<DayWidth/2?1:2;
+            return showHistory||TrainingSchedule.IsFuture(monday.AddDays(day),slot,CentreNow);
         }
 
         private async void ActivateBooking()
@@ -510,16 +563,18 @@ namespace LP_PopovD_App
             int oldDay = selectedDay, oldSlot = selectedSlot, oldZones = selectedZones;
             string oldMessage = message;
             message = "";
-            if (PreviousWeek.Contains(p)) monday = monday.AddDays(-7);
-            else if (NextWeek.Contains(p)) monday = monday.AddDays(7);
-            else if (TodayButton.Contains(p)) { monday = TrainingSchedule.MondayOf(CentreNow.Date); selectedDay = ((int)CentreNow.Date.DayOfWeek + 6) % 7; }
+            if (PreviousWeek.Contains(p)) MoveWeek(-1);
+            else if (NextWeek.Contains(p)) MoveWeek(1);
+            else if (TodayButton.Contains(p)) OpenSchedule(showHistory);
             else if (CellAt(p, out int day, out int slot, out int zone))
             { selectedDay = day; selectedSlot = slot; selectedZones = bookingEnabled ? zone : 3; }
-            else if (p.Y >= DayHeaderTop && p.Y < RowTop && p.X >= DaysLeft && p.X < DaysLeft + DayWidth * 7)
+            else if(p.Y>=DayHeaderTop&&p.Y<RowTop&&p.X>=DaysLeft&&p.X<DaysLeft+DayWidth*visibleDays.Length)
             {
-                selectedDay = (int)((p.X - DaysLeft) / DayWidth);
-                if (bookingEnabled && p.Y > DayHeaderTop + 42)
-                    selectedZones = p.X - DaysLeft - selectedDay * DayWidth < DayWidth / 2 ? 1 : 2;
+                int column=(int)((p.X-DaysLeft)/DayWidth);
+                selectedDay=visibleDays[column];
+                if(bookingEnabled&&p.Y>DayHeaderTop+42)
+                    selectedZones=p.X-DaysLeft-column*DayWidth<DayWidth/2?1:2;
+                RebuildView();
             }
             else if (bookingEnabled && BookButton.Contains(p)) ActivateBooking();
             else if (bookingEnabled) for (int i = 0; i < ZoneChoices.Length; i++) if (ZoneChoices[i].Contains(p)) selectedZones = i + 1;
@@ -532,7 +587,7 @@ namespace LP_PopovD_App
         {
             base.OnMouseMove(e);
             PointF p = Logical(e.Location);
-            bool hand = PreviousWeek.Contains(p) || NextWeek.Contains(p) || TodayButton.Contains(p) ||
+            bool hand = (CanPrevious&&PreviousWeek.Contains(p)) || NextWeek.Contains(p) || TodayButton.Contains(p) ||
                 (bookingEnabled && (ZoneChoices.Any(r => r.Contains(p)) || BookButton.Contains(p)));
             string help = "";
             if (CellAt(p, out int day, out int slot, out int zone))
@@ -540,8 +595,9 @@ namespace LP_PopovD_App
                 hand = true;
                 TrainingBooking? booking = At(monday.AddDays(day), slot, zone);
                 help = $"{monday.AddDays(day):dd.MM} · {TrainingSchedule.Slots[slot].Label} · Зона {(zone == 1 ? 1 : 2)}\n" +
-                    (dataError.Length > 0 ? "Данные о занятости недоступны" : booking == null ? Started(monday.AddDays(day), slot)
-                        ? "Сеанс уже начался или завершён" : "Свободна" : bookingEnabled ? "Занята: " + booking.Tenant : "Занята");
+                    (dataError.Length>0?"Данные о бронировании недоступны":
+                        TrainingSchedule.Status(monday.AddDays(day),slot,viewNow,booking!=null)+
+                        (bookingEnabled&&booking?.IsOwn==true&&!Started(monday.AddDays(day),slot)?": "+booking.Tenant:""));
             }
             if (tip.GetToolTip(this) != help) tip.SetToolTip(this, help);
             RectangleF oldHot = HotArea(hover), nextHot = HotArea(p);
@@ -562,13 +618,23 @@ namespace LP_PopovD_App
             string oldMessage = message;
             switch (e.KeyCode)
             {
-                case Keys.Left: if (selectedDay-- == 0) { selectedDay = 6; monday = monday.AddDays(-7); } break;
-                case Keys.Right: if (selectedDay++ == 6) { selectedDay = 0; monday = monday.AddDays(7); } break;
-                case Keys.Up: selectedSlot = Math.Max(0, selectedSlot - 1); break;
-                case Keys.Down: selectedSlot = Math.Min(TrainingSchedule.Slots.Count - 1, selectedSlot + 1); break;
-                case Keys.PageUp: monday = monday.AddDays(-7); break;
-                case Keys.PageDown: monday = monday.AddDays(7); break;
-                case Keys.Home: monday = TrainingSchedule.MondayOf(CentreNow.Date); selectedDay = ((int)CentreNow.Date.DayOfWeek + 6) % 7; break;
+                case Keys.Left:
+                    if(selectedDay>visibleDays.FirstOrDefault())selectedDay--;
+                    else if(CanPrevious){MoveWeek(-1);selectedDay=visibleDays.LastOrDefault();}
+                    RebuildView();break;
+                case Keys.Right:
+                    if(selectedDay<visibleDays.LastOrDefault())selectedDay++;
+                    else MoveWeek(1);
+                    RebuildView();break;
+                case Keys.Up:
+                    if(selectedSlot>0)selectedSlot--;
+                    RebuildView();break;
+                case Keys.Down:
+                    selectedSlot=Math.Min(TrainingSchedule.Slots.Count-1,selectedSlot+1);
+                    RebuildView();break;
+                case Keys.PageUp: MoveWeek(-1);break;
+                case Keys.PageDown: MoveWeek(1);break;
+                case Keys.Home: OpenSchedule(showHistory);break;
                 case Keys.Space: if (bookingEnabled) selectedZones = selectedZones % 3 + 1; break;
                 case Keys.Enter: ActivateBooking(); break;
                 case Keys.F5: Reload(); break;
@@ -582,7 +648,8 @@ namespace LP_PopovD_App
         }
         private RectangleF HotArea(PointF point)
         {
-            foreach (RectangleF area in new[] { PreviousWeek, NextWeek, TodayButton }) if (area.Contains(point)) return area;
+            if(CanPrevious&&PreviousWeek.Contains(point))return PreviousWeek;
+            foreach (RectangleF area in new[] { NextWeek, TodayButton }) if (area.Contains(point)) return area;
             if (bookingEnabled)
             {
                 foreach (RectangleF area in ZoneChoices) if (area.Contains(point)) return area;
