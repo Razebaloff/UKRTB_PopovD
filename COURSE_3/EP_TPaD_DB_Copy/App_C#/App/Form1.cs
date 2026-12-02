@@ -449,6 +449,7 @@ namespace LP_PopovD_App
                 if (target.HasValue) action = () => _ = NavigateAsync(target.Value, Center(button));
                 else if (button == submitButton) action = () => _ = SubmitAuthAsync();
                 else if (button == profileSave) action = SaveProfileSection;
+                else if (button == changePasswordButton) action = OpenPasswordChange;
                 else if (button == registrationContinue) action = ContinueRegistrationProfile;
                 else if (button == switchSelected) action = SwitchSelectedAccount;
                 else if (button == addOtherAccount) action = AddOtherAccount;
@@ -691,7 +692,7 @@ namespace LP_PopovD_App
             backButton.Text = screen == AppScreen.Menu ? "КО ВХОДУ" : "НАЗАД";
             backButton.AccessibleName = backButton.Text;
             submitButton.Bounds = ToPixels(registration ? JerseyDrawing.SubmitBounds : JerseyDrawing.LoginSubmitBounds);
-            backButton.CrackLengthFactor=(screen is AppScreen.Profile or AppScreen.RegistrationProfile) ? .45f : 1f;
+            backButton.CrackLengthFactor=(screen is AppScreen.Profile or AppScreen.RegistrationProfile or AppScreen.Account) ? .45f : 1f;
             backButton.Bounds = screen == AppScreen.Schedule
                 ? new Rectangle(
                     Math.Max(12, (int)(ClientSize.Width * .03125f)),

@@ -163,9 +163,9 @@ internal static class WinFormsChecks
         var labelBounds=drawing.GetMethod("LabelBounds",flags|BindingFlags.Static)!;
         var panel=(RectangleF)drawing.GetField("PanelBounds",flags|BindingFlags.Static)!.GetValue(null)!;
         var top=(RectangleF)fieldBounds.Invoke(null,new object[]{0,true})!;
-        var bottom=(RectangleF)fieldBounds.Invoke(null,new object[]{2,true})!;
+        var bottom=(RectangleF)fieldBounds.Invoke(null,new object[]{3,true})!;
         var label=(RectangleF)labelBounds.Invoke(null,new object[]{0,true})!;
-        if(Math.Abs((top.Top+bottom.Bottom)/2-(panel.Top+panel.Height/2))>.01f ||
+        if(top.Top<265||bottom.Bottom>610||
            Math.Abs((label.Left+top.Right)/2-(panel.Left+panel.Width/2))>.01f)
             throw new InvalidOperationException("Account details must be centered in the panel.");
         var back=(RectangleF)drawing.GetMethod("BackBounds",flags|BindingFlags.Static)!.Invoke(null,new[]{Enum.Parse(screens,"Profile")})!;

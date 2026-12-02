@@ -7,7 +7,7 @@ namespace LP_PopovD_App
     internal static class ProfileSceneDrawing
     {
         internal static readonly string[] ProfileLabels={"Фамилия","Имя","Отчество","Номер телефона"};
-        internal static readonly string[] AccountLabels={"Логин","Электронная почта","Номер телефона"};
+        internal static readonly string[] AccountLabels={"Логин","Электронная почта","Номер телефона","Пароль"};
         internal static readonly RectangleF SaveBounds=new(575,610,450,54);
         internal static readonly RectangleF SelectorBounds=new(505,340,590,66);
         internal static readonly RectangleF SwitchBounds=new(555,425,490,54);
@@ -17,9 +17,9 @@ namespace LP_PopovD_App
         internal static readonly RectangleF PanelBounds=new(260,188,1080,505);
         internal static RectangleF FieldBounds(int row,bool account=false)
         {
-            // Centre all three account rows as one block inside the panel.
+            // Four rows and the action share the same central panel as Profile.
             const float rowHeight=55,step=79;
-            float top=account?PanelBounds.Top+(PanelBounds.Height-(2*step+rowHeight))/2:280;
+            float top=280;
             return new(account?637.5f:590,top+row*step,575,rowHeight);
         }
         internal static RectangleF LabelBounds(int row,bool account=false)
@@ -27,7 +27,7 @@ namespace LP_PopovD_App
             RectangleF field=FieldBounds(row,account);
             return new(field.X-250,field.Y,240,field.Height);
         }
-        internal static RectangleF BackBounds(AppScreen screen)=>screen is AppScreen.Profile or AppScreen.RegistrationProfile
+        internal static RectangleF BackBounds(AppScreen screen)=>screen is AppScreen.Profile or AppScreen.RegistrationProfile or AppScreen.Account
             ?new RectangleF(690,720,220,52):RinkDrawing.MenuBackBounds;
         internal static bool IsSection(AppScreen screen)=>screen is AppScreen.Profile or AppScreen.Account or AppScreen.SwitchAccount or AppScreen.RegistrationProfile;
         internal static string Heading(AppScreen screen)=>screen switch
@@ -74,8 +74,9 @@ namespace LP_PopovD_App
                     g.DrawString(labels[i],labelFont,pale,LabelBounds(i,account),left);
                     Field(g,b);
                 }
-                if((screen is AppScreen.Profile or AppScreen.RegistrationProfile)&&includeControls)
-                    JerseyDrawing.DrawCapsule(g,SaveBounds,screen==AppScreen.RegistrationProfile?"ПРОДОЛЖИТЬ":"СОХРАНИТЬ",true);
+                if(includeControls)
+                    JerseyDrawing.DrawCapsule(g,SaveBounds,screen==AppScreen.RegistrationProfile?"ПРОДОЛЖИТЬ":
+                        screen==AppScreen.Account?"СМЕНИТЬ ПАРОЛЬ":"РЕДАКТИРОВАТЬ",true);
             }
             if(includeControls)JerseyDrawing.DrawCapsule(g,BackBounds(screen),"НАЗАД",false);
         }
