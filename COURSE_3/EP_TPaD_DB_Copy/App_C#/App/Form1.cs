@@ -62,6 +62,7 @@ namespace LP_PopovD_App
 
         private AppScreen BackTarget => screen switch
         {
+            AppScreen.Menu => AppScreen.Entry,
             AppScreen.Information or AppScreen.Profile or AppScreen.Account => AppScreen.Menu,
             AppScreen.SwitchAccount => switchReturnScreen,
             AppScreen.Schedule => scheduleReturnScreen,
@@ -958,7 +959,9 @@ namespace LP_PopovD_App
 
         private async Task NavigateAsync(AppScreen target, PointF origin, Bitmap? suppliedBefore = null,bool addAccount=false,HockeyActor? switchActor=null)
         {
-            if (Busy || surfaces == null || screen == target) { suppliedBefore?.Dispose(); return; }
+            if (Busy || surfaces == null || screen == target ||
+                (target==AppScreen.SwitchAccount&&screen is not (AppScreen.Menu or AppScreen.Login)))
+            { suppliedBefore?.Dispose(); return; }
             SceneSurfaceCache cache = surfaces;
             preparingAction = true;
             Bitmap? before = suppliedBefore;

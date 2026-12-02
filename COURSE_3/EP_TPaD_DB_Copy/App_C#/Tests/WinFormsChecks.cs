@@ -73,6 +73,7 @@ internal static class WinFormsChecks
             checks += ProfileDialogs();
             checks += DeviceSessionPersistence();
             checks += ShapedTransitionSnapshot();
+            checks += ScheduleNavigation();
             string reportPath=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".pdf");
             try
             {
@@ -252,6 +253,20 @@ internal static class WinFormsChecks
            target.GetPixel(123,123).ToArgb()!=Color.White.ToArgb())
             throw new InvalidOperationException("Transition snapshot lost circular clipping.");
         return 1;
+    }
+
+    private static int ScheduleNavigation()
+    {
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        using var form=new Form1();
+        Type type=typeof(Form1),screenType=type.Assembly.GetType("LP_PopovD_App.AppScreen",true)!;
+        var screen=type.GetField("screen",flags)!;
+        screen.SetValue(form,Enum.Parse(screenType,"Menu"));
+        if(type.GetProperty("BackTarget",flags)!.GetValue(form)!.ToString()!="Entry")
+            throw new InvalidOperationException("Returning from the menu must target Entry.");
+        var saved=(Control)type.GetField("loginSavedAccountsButton",flags)!.GetValue(form)!;
+        if(saved.Text!="СОХРАНЁННЫЕ АККАУНТЫ")throw new InvalidOperationException("Saved account access must remain available on Login.");
+        return 2;
     }
 
     private static IEnumerable<Control> Descendants(Control root)

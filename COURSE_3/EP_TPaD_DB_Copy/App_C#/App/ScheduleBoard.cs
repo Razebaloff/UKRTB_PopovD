@@ -48,7 +48,7 @@ namespace LP_PopovD_App
         internal void OpenSchedule(bool showHistory)
         {
             this.showHistory=showHistory;
-            viewNow=CentreNow;
+            viewNow=CentreNow;lastMinute=viewNow.Ticks/TimeSpan.TicksPerMinute;
             monday=showHistory?TrainingSchedule.MondayOf(viewNow):TrainingSchedule.FirstFutureWeek(viewNow);
             selectedDay=monday==TrainingSchedule.MondayOf(viewNow)?((int)viewNow.DayOfWeek+6)%7:0;
             selectedSlot=0;message="";hover=new(-1,-1);tip.SetToolTip(this,"");
@@ -67,6 +67,8 @@ namespace LP_PopovD_App
 
         private void MoveWeek(int direction)
         {
+            viewNow=CentreNow;
+            RebuildView();
             if(direction<0&&!CanPrevious)return;
             monday=monday.AddDays(direction*7);
             selectedDay=0;selectedSlot=0;RebuildView();
@@ -495,7 +497,7 @@ namespace LP_PopovD_App
 
         private async void ActivateBooking()
         {
-            if(!bookingEnabled||bookingBusy||Login==null)return;
+            if(!bookingEnabled||bookingBusy||Login==null||!HasSelection||Started(SelectedDate,selectedSlot))return;
             bookingBusy=true;
             string session=Login;DateTime date=SelectedDate;int slot=selectedSlot,zones=selectedZones;
             try
@@ -514,7 +516,7 @@ namespace LP_PopovD_App
                 catch(Exception error){message=HockeyRepository.Error(error);}
                 Reload(); SelectionChanged(); return;
             }
-            if (!Available(selectedZones)) {message="Выбранное время или зона недоступны. Выберите свободный будущий сеанс.";Invalidate();return;}
+            if (!Available(selectedZones)) {message="Выбранное время или зона недоступны. Выберите свободный будущий сеанс.";SelectionChanged();return;}
             try
             {
                 var actor=await Task.Run(()=>bookings.Actor(session));
@@ -570,7 +572,7 @@ namespace LP_PopovD_App
             { selectedDay = day; selectedSlot = slot; selectedZones = bookingEnabled ? zone : 3; }
             else if(p.Y>=DayHeaderTop&&p.Y<RowTop&&p.X>=DaysLeft&&p.X<DaysLeft+DayWidth*visibleDays.Length)
             {
-                int column=(int)((p.X-DaysLeft)/DayWidth);
+                int column=Math.Clamp((int)((p.X-DaysLeft)/DayWidth),0,visibleDays.Length-1);
                 selectedDay=visibleDays[column];
                 if(bookingEnabled&&p.Y>DayHeaderTop+42)
                     selectedZones=p.X-DaysLeft-column*DayWidth<DayWidth/2?1:2;
