@@ -6,12 +6,12 @@ using LP_PopovD_App;
 internal static class WinFormsChecks
 {
     [STAThread]
-    private static int Main(string[] args)
+    private static int Main(string[] commandLine)
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        if(args.Contains("--profile-only",StringComparer.Ordinal))
+        if(commandLine.Contains("--profile-only",StringComparer.Ordinal))
         {
             int count=ProfileEditState()+AccountSelectorVisuals();
             Console.WriteLine($"Passed: {count} profile and account UI checks.");
@@ -153,7 +153,7 @@ internal static class WinFormsChecks
         var chooserType=chooser.GetType();
         chooserType.GetMethod("LoadAccounts",flags)!.Invoke(chooser,new object?[]{entries,1L});
         var canSwitch=chooserType.GetProperty("CanSwitch",flags)!;
-        if((int)chooserType.GetProperty("AccountCount",flags)!.GetValue(chooser)!=2||(bool)canSwitch.GetValue(chooser)!)throw new InvalidOperationException("Current account must not be selectable.");
+        if((int)chooserType.GetProperty("AccountCount",flags)!.GetValue(chooser)! != 2||(bool)canSwitch.GetValue(chooser)!)throw new InvalidOperationException("Current account must not be selectable.");
         chooserType.GetMethod("SelectIndex",flags)!.Invoke(chooser,new object[]{1});
         if(!(bool)canSwitch.GetValue(chooser)!)throw new InvalidOperationException("Second account unavailable.");
         using var field=(Control)Make("CapsuleInput","Логин","",false,64);
