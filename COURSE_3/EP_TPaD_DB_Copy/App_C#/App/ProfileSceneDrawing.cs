@@ -73,7 +73,7 @@ namespace LP_PopovD_App
                     bool account=screen==AppScreen.Account;
                     RectangleF b=FieldBounds(i,account);
                     g.DrawString(labels[i],labelFont,pale,LabelBounds(i,account),left);
-                    Field(g,b);
+                    if(includeControls||screen==AppScreen.RegistrationProfile)Field(g,b);
                 }
                 if(includeControls)
                 {

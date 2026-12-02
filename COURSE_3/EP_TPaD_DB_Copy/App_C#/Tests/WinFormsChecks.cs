@@ -6,11 +6,17 @@ using LP_PopovD_App;
 internal static class WinFormsChecks
 {
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if(args.Contains("--profile-only",StringComparer.Ordinal))
+        {
+            int count=ProfileEditState()+AccountSelectorVisuals();
+            Console.WriteLine($"Passed: {count} profile and account UI checks.");
+            return 0;
+        }
         int checks = 0, drawingExceptions = 0;
         void Observe(object? sender, FirstChanceExceptionEventArgs e)
         {
@@ -179,6 +185,24 @@ internal static class WinFormsChecks
         if(back.Top-reach<=panel.Bottom || back.Top-reach<=save.Bottom || back.Bottom+reach>800)
             throw new InvalidOperationException("Profile back cracks overlap contents or canvas edge.");
         return 15;
+    }
+
+    private static int AccountSelectorVisuals()
+    {
+        using var picker=new DeviceAccountSelector();
+        var accounts=new[]{new SavedDeviceAccount(1,"user"){Role="user"},
+            new SavedDeviceAccount(2,"manager"){Role="manager"},new SavedDeviceAccount(3,"admin"){Role="administrator"}};
+        picker.LoadAccounts(accounts,1);
+        picker.Size=new Size(590,66);
+        picker.SetScale(1);
+        using var bitmap=new Bitmap(590,66);
+        picker.DrawToBitmap(bitmap,picker.ClientRectangle);
+        if(picker.AccountCount!=3||picker.CanSwitch)throw new InvalidOperationException("Selector current-account state.");
+        picker.SelectIndex(1);
+        if(!picker.CanSwitch||picker.SelectedAccount?.Role!="manager")throw new InvalidOperationException("Selector lost role.");
+        picker.SelectIndex(2);
+        if(picker.SelectedAccount?.Role!="administrator")throw new InvalidOperationException("Selector lost administrator role.");
+        return 3;
     }
 
     private static int ProfileEditState()

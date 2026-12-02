@@ -11,6 +11,20 @@ namespace LP_PopovD_App
         private long? current;
         private Font? nameFont,roleFont;
         private ToolStripDropDown? popup;
+        private sealed class SeamlessRenderer:ToolStripProfessionalRenderer
+        {
+            internal SeamlessRenderer(){RoundedEdges=false;}
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+            {
+                if(e.ToolStrip.Width<4||e.ToolStrip.Height<4)return;
+                e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+                using var path=Rounded(new RectangleF(1,1,e.ToolStrip.Width-2,e.ToolStrip.Height-2),12);
+                using var pen=new Pen(Color.FromArgb(95,133,160),1.5f){LineJoin=LineJoin.Round};
+                e.Graphics.DrawPath(pen,path);
+            }
+            protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+            {e.Graphics.Clear(e.ToolStrip.BackColor);}
+        }
         internal event EventHandler? SelectedIndexChanged;
         internal SavedDeviceAccount? SelectedAccount=>index>=0&&index<entries.Length?entries[index]:null;
         internal int AccountCount=>entries.Length;
@@ -115,7 +129,7 @@ namespace LP_PopovD_App
             list.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter){e.Handled=e.SuppressKeyPress=true;Commit();}else if(e.KeyCode==Keys.Escape){ClosePopup();Focus();}};
             var host=new ToolStripControlHost(list){AutoSize=false,Margin=Padding.Empty,Padding=Padding.Empty,Size=list.Size};
             var drop=new ToolStripDropDown{AutoSize=false,Padding=new Padding(6),BackColor=list.BackColor,
-                Margin=Padding.Empty,Size=new Size(Width,list.Height+12),DropShadowEnabled=true};
+                Margin=Padding.Empty,Size=new Size(Width,list.Height+12),DropShadowEnabled=true,Renderer=new SeamlessRenderer()};
             drop.Items.Add(host);
             using(var outline=Rounded(new RectangleF(0,0,drop.Width,drop.Height),12))drop.Region=new Region(outline);
             popup=drop;

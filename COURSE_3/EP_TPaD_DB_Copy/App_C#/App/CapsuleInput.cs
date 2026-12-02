@@ -47,12 +47,18 @@ namespace LP_PopovD_App
             {
                 input.ReadOnly=value;
                 input.Cursor=Cursor=value?Cursors.Default:Cursors.IBeam;
-                input.BackColor=value?LockedFill:JerseyFieldDrawing.FallbackFill;
-                input.ForeColor=value?Color.FromArgb(177,196,211):JerseyFieldDrawing.Ink;
+                input.BackColor=value?LockedFill:sectionStyle?SectionEditFill:JerseyFieldDrawing.FallbackFill;
+                input.ForeColor=value?Color.FromArgb(177,196,211):sectionStyle?Color.FromArgb(239,249,255):JerseyFieldDrawing.Ink;
                 ClearFabricBrush();Invalidate(true);
             }
         }
         private static readonly Color LockedFill=Color.FromArgb(37,54,70);
+        private static readonly Color SectionEditFill=Color.FromArgb(25,65,91);
+        private bool sectionStyle;
+        internal void EnableSectionStyle()
+        {
+            sectionStyle=true;IsReadOnly=input.ReadOnly;
+        }
         internal void FocusInput() => input.Focus();
 
         internal void EnableRussianPhoneFormat()
@@ -144,7 +150,7 @@ namespace LP_PopovD_App
         {
             if (Width < 3 || Height < 3) return;
             ClearFabricBrush();
-            int inset = Math.Max(12, Height / 2);
+            int inset = Math.Max(12, sectionStyle?Height/2:Height/3);
             int textHeight = Math.Min(Height - 8, input.PreferredHeight);
             input.Bounds = new Rectangle(inset, (Height - textHeight) / 2,
                 Math.Max(1, Width - inset * 2), Math.Max(1, textHeight));
@@ -183,13 +189,15 @@ namespace LP_PopovD_App
         {
             OnPaintBackground(e);
             base.OnPaint(e);
-            if(input.ReadOnly&&Width>30&&Height>12)
+            if((sectionStyle||input.ReadOnly)&&Width>30&&Height>12)
             {
                 var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
                 using var path=JerseyDrawing.Capsule(new RectangleF(1,1,Width-2,Height-2));
-                using var fill=new SolidBrush(LockedFill);
-                using var edge=new Pen(Color.FromArgb(94,117,136),1.2f);
+                using var fill=new SolidBrush(input.ReadOnly?LockedFill:SectionEditFill);
+                using var edge=new Pen(input.ReadOnly?Color.FromArgb(94,117,136):
+                    input.Focused?Color.FromArgb(139,216,255):Color.FromArgb(90,165,207),input.Focused&&!input.ReadOnly?2f:1.2f){LineJoin=LineJoin.Round};
                 g.FillPath(fill,path);g.DrawPath(edge,path);
+                if(!input.ReadOnly)return;
                 float unit=Math.Clamp(Height*.12f,3,7),x=Height*.29f,y=Height*.5f;
                 using var lockPen=new Pen(Color.FromArgb(177,196,211),Math.Max(1.2f,unit*.23f)){StartCap=LineCap.Round,EndCap=LineCap.Round};
                 g.DrawArc(lockPen,x-unit*.65f,y-unit*1.5f,unit*1.3f,unit*1.7f,180,180);
@@ -240,7 +248,7 @@ namespace LP_PopovD_App
             background.SetResolution(96, 96);
             using (Graphics g = Graphics.FromImage(background))
             {
-                if(input.ReadOnly)g.Clear(LockedFill);
+                if(input.ReadOnly||sectionStyle)g.Clear(input.ReadOnly?LockedFill:SectionEditFill);
                 else form.PaintScene(g, new Rectangle(Left + input.Left, Top + input.Top, input.Width, input.Height));
             }
             IntPtr bitmap = background.GetHbitmap();

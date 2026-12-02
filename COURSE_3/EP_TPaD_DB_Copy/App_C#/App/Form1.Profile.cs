@@ -22,7 +22,7 @@ namespace LP_PopovD_App
             profileFields[3].EnableRussianPhoneFormat();
             foreach(var field in profileFields)
             {
-                field.IsReadOnly=true;
+                field.EnableSectionStyle();field.IsReadOnly=true;
                 field.ValueChanged+=(_,_)=>UpdateProfileEditCaption();
             }
             registrationFields=ProfileSceneDrawing.ProfileLabels.Select((label,i)=>new CapsuleInput(label,
@@ -32,10 +32,10 @@ namespace LP_PopovD_App
             accountFields=ProfileSceneDrawing.AccountLabels.Select((label,i)=>new CapsuleInput(label,"Не указан",
                 maxLength:i==1?254:i==2?40:64){IsReadOnly=true}).ToArray();
             accountFields[2].EnableRussianPhoneFormat();
-            foreach(var input in accountFields)input.ValueChanged+=(_,_)=>UpdateAccountEditCaption();
+            foreach(var input in accountFields){input.EnableSectionStyle();input.ValueChanged+=(_,_)=>UpdateAccountEditCaption();}
             accountSave=new CapsuleButton{Text="РЕДАКТИРОВАТЬ",Primary=true,AccessibleName="Редактировать аккаунт"};
             profileSave=new CapsuleButton{Text="РЕДАКТИРОВАТЬ",Primary=true,AccessibleName="Редактировать профиль"};
-            changePasswordButton=new CapsuleButton{Text="СМЕНИТЬ ПАРОЛЬ",Primary=true,AccessibleName="Сменить пароль"};
+            changePasswordButton=new CapsuleButton{Text="СМЕНИТЬ",Primary=true,AccessibleName="Сменить пароль"};
             switchSelected=new CapsuleButton{Text="ПЕРЕКЛЮЧИТЬСЯ",Primary=true,AccessibleName="Переключиться на выбранный аккаунт"};
             addOtherAccount=new CapsuleButton{Text="ВОЙТИ В ДРУГОЙ АККАУНТ",AccessibleName="Войти в другой аккаунт"};
             terminateSelectedAccount=new CapsuleButton{Text="ВЫЙТИ ИЗ АККАУНТА",AccessibleName="Завершить сессию выбранного аккаунта"};
@@ -60,7 +60,7 @@ namespace LP_PopovD_App
                 for(int i=0;i<fields.Length;i++)
                 {
                     var b=ProfileSceneDrawing.FieldBounds(i,ReferenceEquals(fields,accountFields));
-                    fields[i].SceneBounds=b;fields[i].SetScale(scale);fields[i].Bounds=ToPixels(b);
+                    fields[i].SceneBounds=b;fields[i].SetScale(ReferenceEquals(fields,accountFields)&&i==3?scale*.66f:scale);fields[i].Bounds=ToPixels(b);
                 }
             foreach(var pair in new[]{(profileSave,ProfileSceneDrawing.SaveBounds),(registrationContinue,ProfileSceneDrawing.SaveBounds),(changePasswordButton,ProfileSceneDrawing.PasswordChangeBounds),(accountSave,ProfileSceneDrawing.AccountSaveBounds),(switchSelected,ProfileSceneDrawing.SwitchBounds),(addOtherAccount,ProfileSceneDrawing.AddBounds),(terminateSelectedAccount,ProfileSceneDrawing.TerminateBounds)})
             {pair.Item1.SetScale(scale);pair.Item1.Bounds=ToPixels(pair.Item2);}

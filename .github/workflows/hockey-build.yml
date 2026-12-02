@@ -27,3 +27,5 @@ jobs:
         run: dotnet run --project Tests/AccountChecks.csproj -c Release
       - name: Build WinForms tests
         run: dotnet build Tests/WinFormsChecks.csproj -c Release --nologo
+      - name: Run profile and account UI checks
+        run: dotnet run --project Tests/WinFormsChecks.csproj -c Release --no-build -- --profile-only
