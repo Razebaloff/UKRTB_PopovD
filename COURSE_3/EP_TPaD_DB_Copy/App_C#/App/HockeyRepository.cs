@@ -108,11 +108,19 @@ namespace LP_PopovD_App
             while(r.Read()) rows.Add(new(r.GetInt64(0),r.GetString(1),r.GetString(2)));
             return rows;
         }
+        internal static string BookingTenant(HockeyActor actor)
+        {
+            string full=string.Join(" ",new[]{actor.Last,actor.First,actor.Middle}.Where(part=>!string.IsNullOrWhiteSpace(part)));
+            // Legacy order display column is varchar(80); account ID remains authoritative.
+            return full.Length<=80?full:full[..80].TrimEnd();
+        }
         internal void Book(string login,DateTime date,int slot,int zones,string tenant)
         {
             using var c=Open();
             var actor=Actor(c,login);
             if(actor.Role!="user")throw new InvalidOperationException("Бронирование доступно только пользователю.");
+            if(string.IsNullOrWhiteSpace(actor.Last)||string.IsNullOrWhiteSpace(actor.First))throw new InvalidOperationException("Заполните профиль владельца.");
+            tenant=BookingTenant(actor);
             if(slot<0||slot>=TrainingSchedule.Slots.Count||zones is <1 or >3||string.IsNullOrWhiteSpace(tenant)||tenant.Trim().Length>80||tenant.Any(char.IsControl))
                 throw new InvalidOperationException("Проверьте время, зоны и арендатора.");
             var start=date.Date.Add(TrainingSchedule.Slots[slot].Start.ToTimeSpan());
@@ -147,11 +155,12 @@ namespace LP_PopovD_App
         {
             using var c=Open();
             var actor=Actor(c,login);
-            if((actor.Role=="user"&&(action is not ("edit" or "cancel" or "receive") || price.HasValue)) ||
+            if((actor.Role=="user"&&(action!="cancel" || price.HasValue)) ||
                (actor.Role=="manager"&&(action is not ("confirm" or "cancel") || price.HasValue)) ||
                (actor.Role=="administrator"&&action is not ("edit" or "cancel" or "delete")))
                 throw new InvalidOperationException("Недостаточно прав для операции.");
-            if(action=="edit"&&(string.IsNullOrWhiteSpace(tenant)||tenant.Trim().Length>80||tenant.Any(char.IsControl)))throw new InvalidOperationException("Введите арендатора (1–80 символов).");
+            if(action=="edit"&&tenant!=null)throw new InvalidOperationException("Арендатор не изменяется.");
+            if(action=="edit"&&!price.HasValue)return;
             if(price.HasValue&&(price.Value<0||price.Value>9999999999.99m||decimal.Round(price.Value,2)!=price.Value))throw new InvalidOperationException("Цена должна быть неотрицательной и содержать не более двух знаков после запятой.");
             using var q=Cmd(c,"SELECT public.hockey_change_booking(@a,@id,@action,@tenant,@price)",("a",actor.Id),("id",id),("action",action));
             q.Parameters.Add("tenant",NpgsqlDbType.Text).Value=(object?)tenant??DBNull.Value;

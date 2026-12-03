@@ -111,6 +111,7 @@ namespace LP_PopovD_App
                 case AppScreen.Information:
                 case AppScreen.PasswordChange:
                 case AppScreen.VerifyContact:
+                case AppScreen.Orders:
                     HeaderDrawing.Draw(g, viewport, includeSticks);
                     break;
                 case AppScreen.RegistrationProfile:

@@ -13,7 +13,7 @@ internal static class WinFormsChecks
         Application.SetCompatibleTextRenderingDefault(false);
         if(commandLine.Contains("--profile-only",StringComparer.Ordinal))
         {
-            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime();
+            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime()+EmbeddedSectionChecks();
             Console.WriteLine($"Passed: {count} profile and account UI checks.");
             return 0;
         }
@@ -185,6 +185,27 @@ internal static class WinFormsChecks
         if(back.Top-reach<=panel.Bottom || back.Top-reach<=save.Bottom || back.Bottom+reach>800)
             throw new InvalidOperationException("Profile back cracks overlap contents or canvas edge.");
         return 15;
+    }
+
+    private static int EmbeddedSectionChecks()
+    {
+        using var pass=new PasswordChangePanel(new DeviceAccountSessions(),1L,new PasswordRecoveryContacts("test@example.invalid","+79000000001"));
+        if(pass.IsBusy)throw new InvalidOperationException("Password change must be embedded and idle.");
+        var actor=new HockeyActor(1,"test","user","Иванов","Иван","","test@example.invalid");
+        var order=new HockeyOrder(Guid.NewGuid(),DateTime.Today.AddDays(1),0,1,"Иванов Иван","Новый",100m,"test",1);
+        using var panel=new OrdersPanel("test",true,initialSnapshot:(actor,new[]{order}));
+        var buttons=Descendants(panel).OfType<Button>().Select(b=>b.Text).ToArray();
+        if(!buttons.Contains("Детали заказа")||buttons.Contains("Подтвердить получение")||buttons.Contains("Изменить арендатора"))
+            throw new InvalidOperationException("Customer orders actions incorrect.");
+        if(OrderQuery.Apply(new[]{order},new OrderFilter(order.Id.ToString()),Array.Empty<OrderSort>(),1).Count!=0||
+           OrderQuery.Apply(new[]{order},new OrderFilter("Иванов"),Array.Empty<OrderSort>(),1).Count!=0||
+           OrderQuery.Apply(new[]{order},new OrderFilter(order.Date.ToString("dd.MM.yyyy")),Array.Empty<OrderSort>(),1).Count!=1)
+            throw new InvalidOperationException("Customer order search scope incorrect.");
+        using var info=new InformationPanel();
+        var captions=Descendants(info).OfType<Label>().Select(l=>l.Text).ToArray();
+        if(captions.Any(x=>x.Contains("Техника катания"))||!captions.Any(x=>x.Contains("имитатором вратаря")))
+            throw new InvalidOperationException("Training information incorrect.");
+        return 4;
     }
 
     private static int AccountSelectorPopupLifetime()

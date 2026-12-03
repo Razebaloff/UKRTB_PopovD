@@ -506,10 +506,7 @@ namespace LP_PopovD_App
             {
                 try
                 {
-                    var snapshot=await Task.Run(()=>bookings.OrderSnapshot(session,true));
-                    if(IsDisposed||Disposing||Login!=session)return;
-                    using var orders=new OrdersForm(session,userOnly:true,selectedOrder:own.Id,initialSnapshot:snapshot);
-                    orders.ShowDialog(FindForm());
+                    if(FindForm() is Form1 form)await form.OpenOwnOrderAsync(own.Id);
                 }
                 catch(Exception error){message=HockeyRepository.Error(error);}
                 Reload(); SelectionChanged(); return;
@@ -526,21 +523,16 @@ namespace LP_PopovD_App
                         using var profile=new UserProfileForm(session,initialActor:actor);
                         if(profile.ShowDialog(FindForm())!=DialogResult.OK)return;
                     }
-                    else
-                    {
-                        using var profile=new OrdersForm(Login);
-                        profile.ShowDialog(FindForm());
-                    }
+                    else return;
                     actor=await Task.Run(()=>bookings.Actor(session));
                     if(actor.Last.Length==0||actor.First.Length==0)return;
                 }
-                string tenant = actor.Role=="user" && (string.IsNullOrWhiteSpace(SuggestedTenant)||SuggestedTenant==Login) ? (actor.Last+" "+actor.First).Trim() : SuggestedTenant;
+                string tenant=HockeyRepository.BookingTenant(actor);
                 decimal quote=await Task.Run(()=>bookings.Quote(zones));
                 if(IsDisposed||Disposing||Login!=session||date!=SelectedDate||slot!=selectedSlot||zones!=selectedZones)return;
                 using TrainingBookingDialog dialog = new(date, TrainingSchedule.Slots[slot], zones, tenant, quote);
                 if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
-                string bookedTenant=dialog.Tenant;
-                await Task.Run(()=>bookings.Book(session,date,slot,zones,bookedTenant));
+                await Task.Run(()=>bookings.Book(session,date,slot,zones,tenant));
                 if(IsDisposed||Disposing||Login!=session)return;
                 SuggestedTenant = dialog.Tenant;
                 message = "Заказ создан. Ожидайте подтверждения менеджером.";

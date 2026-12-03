@@ -31,12 +31,12 @@ namespace LP_PopovD_App
             Label details = new() { AutoSize = false, Bounds = new Rectangle(28, 68, 460, 58),
                 Text = $"{date:dd.MM.yyyy}  ·  {slot.Label}\n" +
                     (zones == 3 ? "Обе зоны: зона 1 и зона 2" : $"Зона {(zones == 1 ? 1 : 2)}") };
-            Label name = new() { Text = "Арендатор / название команды", AutoSize = true,
+            Label name = new() { Text = "Арендатор (владелец аккаунта)", AutoSize = true,
                 Location = new Point(28, 140) };
             tenant.Bounds = new Rectangle(28, 169, 460, 30);
-            tenant.MaxLength = 80;
+            tenant.MaxLength = 80;tenant.ReadOnly=true;
             tenant.Text = suggestedTenant;
-            tenant.AccessibleName = "Арендатор или название команды";
+            tenant.AccessibleName = "Арендатор — владелец аккаунта";
             Label note = new() { AutoSize = false, Bounds = new Rectangle(28, 214, 460, 42),
                 ForeColor = Color.FromArgb(174, 210, 231),
                 Text = quote.HasValue ? $"Предварительная стоимость: {quote.Value:N2} ₽.\nУчебный тариф. Оплата не производится." : "Заказ сохранится в общей базе данных.\nОплата не производится." };
@@ -52,7 +52,7 @@ namespace LP_PopovD_App
                 {
                     tenant.Focus();
                     tenant.PlaceholderText = "Укажите арендатора";
-                    MessageBox.Show(this,"Укажите арендатора или название команды.","Бронирование",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                    MessageBox.Show(this,"Заполните профиль аккаунта.","Бронирование",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                     return;
                 }
                 DialogResult = DialogResult.OK;
@@ -60,7 +60,7 @@ namespace LP_PopovD_App
             Controls.AddRange(new Control[] { heading, details, name, tenant, note, cancel, confirm });
             AcceptButton = confirm;
             CancelButton = cancel;
-            Shown += (_, _) => tenant.Focus();
+            Shown += (_, _) => confirm.Focus();
         }
     }
 }

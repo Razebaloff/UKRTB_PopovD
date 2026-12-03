@@ -3,11 +3,12 @@ namespace LP_PopovD_App
     public partial class Form1
     {
         private UserControl? embeddedSection;
-        private bool EmbeddedBusy=>embeddedSection is PasswordChangePanel {IsBusy:true};
-        private static bool IsEmbeddedScreen(AppScreen target)=>target is AppScreen.PasswordChange or AppScreen.VerifyContact;
+        private AppScreen ordersReturnScreen=AppScreen.Menu;
+        private bool EmbeddedBusy=>embeddedSection is PasswordChangePanel {IsBusy:true} or OrdersPanel {IsBusy:true};
+        private static bool IsEmbeddedScreen(AppScreen target)=>target is AppScreen.PasswordChange or AppScreen.VerifyContact or AppScreen.Orders;
         private void LayoutEmbeddedSection()
         {
-            if(embeddedSection!=null)embeddedSection.Bounds=ToPixels(new RectangleF(260,188,1080,505));
+            if(embeddedSection!=null)embeddedSection.Bounds=ToPixels(screen==AppScreen.Orders?new RectangleF(48,185,1504,515):new RectangleF(260,188,1080,505));
         }
         private void ClearEmbeddedSection()
         {
@@ -15,10 +16,25 @@ namespace LP_PopovD_App
             if(old==null)return;
             Controls.Remove(old);old.Dispose();
         }
-        private async Task<UserControl> CreateEmbeddedSectionAsync(AppScreen target,string? verifyChannel)
+        internal Task OpenOwnOrderAsync(Guid id)
+        {
+            if(screen!=AppScreen.Schedule||!IsOrdinaryUser)return Task.CompletedTask;
+            return NavigateAsync(AppScreen.Orders,Center(scheduleBoard),selectedOrder:id);
+        }
+        private async Task<UserControl> CreateEmbeddedSectionAsync(AppScreen target,string? verifyChannel,Guid? selectedOrder)
         {
             string login=authenticatedLogin??throw new InvalidOperationException("Войдите в систему.");
             long id=authenticatedAccountId??throw new InvalidOperationException("Войдите в систему.");
+            if(target==AppScreen.Orders)
+            {
+                bool own=IsOrdinaryUser;
+                var snapshot=await Task.Run(()=>new HockeyRepository().OrderSnapshot(login,own));
+                if(snapshot.Actor.Id!=id||snapshot.Actor.Role!=authenticatedRole)
+                    throw new InvalidOperationException("Данные доступа изменились. Войдите заново.");
+                var panel=new OrdersPanel(login,own,selectedOrder,snapshot);
+                panel.AccessRevoked+=()=>_ = ReturnAfterRevocationAsync();
+                return panel;
+            }
             PasswordRecoveryContacts contacts;
             if(target==AppScreen.VerifyContact)
             {

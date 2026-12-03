@@ -70,6 +70,7 @@ namespace LP_PopovD_App
             AppScreen.Information or AppScreen.Profile or AppScreen.Account => AppScreen.Menu,
             AppScreen.SwitchAccount => switchReturnScreen,
             AppScreen.PasswordChange or AppScreen.VerifyContact => AppScreen.Account,
+            AppScreen.Orders => ordersReturnScreen,
             AppScreen.Schedule => scheduleReturnScreen,
             _ => AppScreen.Entry
         };
@@ -422,6 +423,7 @@ namespace LP_PopovD_App
                     button == entryScheduleButton || button == scheduleButton || (button == rentButton && IsOrdinaryUser) ? AppScreen.Schedule :
                     button == informationButton ? AppScreen.Information :
                     button == changePasswordButton ? AppScreen.PasswordChange :
+                    button == rentButton || (button == myOrdersButton && !IsAdministrator) ? AppScreen.Orders :
                     button == backButton ? BackTarget : null);
                 if (target.HasValue) await cache.GetAsync(new(target.Value));
                 if (button == submitButton && screen == AppScreen.Login)
@@ -464,8 +466,7 @@ namespace LP_PopovD_App
                 else if (button == switchSelected) action = SwitchSelectedAccount;
                 else if (button == addOtherAccount) action = AddOtherAccount;
                 else if (button == terminateSelectedAccount) action = TerminateSelectedAccount;
-                else if (button == rentButton) action = OpenOrders;
-                else if (button == myOrdersButton) action = IsAdministrator ? OpenAccounts : OpenOrders;
+                else if (button == myOrdersButton && IsAdministrator) action = OpenAccounts;
                 else if (button == mapButton) action = () => OpenInformationLink(InformationPanel.MapUrl);
                 else if (button == siteButton) action = () => OpenInformationLink(InformationPanel.SiteUrl);
                 feedbackSource = button;
@@ -498,24 +499,6 @@ namespace LP_PopovD_App
             }
             catch (Exception error) { MessageBox.Show(this, HockeyRepository.Error(error), "Учётные записи", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             finally { ShowScreenControls(); Invalidate(true); }
-        }
-
-        private async void OpenOrders()
-        {
-            if(Busy)return;
-            var cache=surfaces;preparingAction=true;
-            try
-            {
-                string session=authenticatedLogin??throw new InvalidOperationException("Войдите в систему.");
-                bool own=IsOrdinaryUser;
-                var snapshot=await Task.Run(()=>new HockeyRepository().OrderSnapshot(session,own));
-                if(IsDisposed||Disposing||cache!=surfaces||authenticatedLogin!=session)return;
-                if(snapshot.Actor.Role!=authenticatedRole)throw new InvalidOperationException("Роль изменилась. Войдите заново.");
-                using var dialog = new OrdersForm(session,userOnly:own,initialSnapshot:snapshot);
-                dialog.ShowDialog(this);
-            }
-            catch (Exception error) { if(!IsDisposed&&!Disposing)MessageBox.Show(this,HockeyRepository.Error(error),"Заказы",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
-            finally { if(cache==surfaces&&!IsDisposed&&!Disposing){preparingAction=false;ShowScreenControls();Invalidate(true);} }
         }
 
         private void OpenInformationLink(string url)
@@ -704,7 +687,7 @@ namespace LP_PopovD_App
             backButton.Text = screen == AppScreen.Menu ? "КО ВХОДУ" : "НАЗАД";
             backButton.AccessibleName = backButton.Text;
             submitButton.Bounds = ToPixels(registration ? JerseyDrawing.SubmitBounds : JerseyDrawing.LoginSubmitBounds);
-            backButton.CrackLengthFactor=(screen is AppScreen.Profile or AppScreen.RegistrationProfile or AppScreen.Account or AppScreen.PasswordChange or AppScreen.VerifyContact) ? .45f : 1f;
+            backButton.CrackLengthFactor=(screen is AppScreen.Profile or AppScreen.RegistrationProfile or AppScreen.Account or AppScreen.PasswordChange or AppScreen.VerifyContact or AppScreen.Orders) ? .45f : 1f;
             backButton.Bounds = screen == AppScreen.Schedule
                 ? new Rectangle(
                     Math.Max(12, (int)(ClientSize.Width * .03125f)),
@@ -981,7 +964,7 @@ namespace LP_PopovD_App
             finally { changingValues = false; }
         }
 
-        private async Task NavigateAsync(AppScreen target, PointF origin, Bitmap? suppliedBefore = null,bool addAccount=false,HockeyActor? switchActor=null,string? verifyChannel=null)
+        private async Task NavigateAsync(AppScreen target, PointF origin, Bitmap? suppliedBefore = null,bool addAccount=false,HockeyActor? switchActor=null,string? verifyChannel=null,Guid? selectedOrder=null)
         {
             if (Busy || surfaces == null || screen == target ||
                 (target==AppScreen.SwitchAccount&&screen is not (AppScreen.Menu or AppScreen.Login)))
@@ -1032,7 +1015,7 @@ namespace LP_PopovD_App
                 }
                 if(IsEmbeddedScreen(target))
                 {
-                    pendingEmbedded=await CreateEmbeddedSectionAsync(target,verifyChannel);
+                    pendingEmbedded=await CreateEmbeddedSectionAsync(target,verifyChannel,selectedOrder);
                     if(cache!=surfaces||IsDisposed||Disposing)return;
                 }
                 if(target==AppScreen.SwitchAccount)
@@ -1044,6 +1027,7 @@ namespace LP_PopovD_App
                     profileButton.SetExpanded(true);
                 before ??= CaptureScreen();
                 HideScreenControls();
+                if(target==AppScreen.Orders)ordersReturnScreen=screen==AppScreen.Schedule?AppScreen.Schedule:AppScreen.Menu;
                 ClearEmbeddedSection();
                 if(pendingEmbedded!=null)
                 {
@@ -1067,8 +1051,8 @@ namespace LP_PopovD_App
                 authStatus = "";
                 if (target == AppScreen.Schedule && screen != AppScreen.Schedule)
                 {
-                    scheduleReturnScreen = screen;
-                    scheduleBoard.Login = screen == AppScreen.Menu ? authenticatedLogin : null;
+                    scheduleReturnScreen = screen==AppScreen.Orders?AppScreen.Menu:screen;
+                    scheduleBoard.Login = screen is AppScreen.Menu or AppScreen.Orders ? authenticatedLogin : null;
                     scheduleBoard.BookingEnabled = scheduleBoard.Login != null && IsOrdinaryUser;
                     scheduleBoard.OpenSchedule(showHistory:screen==AppScreen.Menu&&authenticatedRole is ("manager" or "administrator"));
                     await scheduleBoard.ReloadAsync();

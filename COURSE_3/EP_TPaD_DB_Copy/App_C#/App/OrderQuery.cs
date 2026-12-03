@@ -20,7 +20,7 @@ namespace LP_PopovD_App
             bool Match(HockeyOrder x)
             {
                 if(owner.HasValue&&x.Owner!=owner.Value)return false;
-                string[] fields={x.Id.ToString(),x.Tenant,x.Date.ToString("dd.MM.yyyy",culture),x.Date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
+                string[] fields={owner.HasValue?"":x.Id.ToString(),owner.HasValue?"":x.Tenant,x.Date.ToString("dd.MM.yyyy",culture),x.Date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
                     TrainingSchedule.Slots[x.Slot].Label,x.Zones==3?"Обе зоны":$"Зона {x.Zones}",x.Status,x.Price.ToString("0.00",culture),owner.HasValue?"":x.Login};
                 return terms.All(term=>fields.Any(field=>culture.CompareInfo.IndexOf(field,term,CompareOptions.IgnoreCase)>=0))
                     &&(filter.Status==null||x.Status==filter.Status)
