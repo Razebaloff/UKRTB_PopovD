@@ -124,6 +124,7 @@ try
     catch (InvalidOperationException) { tests++; }
     Check(login.CompleteLogin(delivered!)=="HockeyPlayer","Login returns verified pending identity");
     Check(!login.LoginCodeRequested, "Login OTP consumed and successful");
+    Check(login.LastVerifiedEmail=="player@example.com","Successful real OTP binds verified email");
     // Демонстрационный режим по умолчанию: никакой SMTP-отправки,
     // любое НЕПУСТОЕ значение кода, запись в настоящую SQLite.
     int unexpectedDeliveries = 0;
@@ -162,6 +163,7 @@ try
     Check(demoLogin.LoginCodeRequested && unexpectedDeliveries == 0,
         "Demo login checks saved credentials and does not email");
     demoLogin.CompleteLogin("непустой код 42!");
+    Check(demoLogin.LastVerifiedEmail==null,"Demo login never verifies email");
     Check(!demoLogin.LoginCodeRequested && unexpectedDeliveries == 0,
         "Any nonblank demo code finishes login without SMTP");
 

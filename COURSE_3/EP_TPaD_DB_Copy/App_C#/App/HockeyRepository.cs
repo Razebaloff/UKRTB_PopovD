@@ -27,13 +27,13 @@ namespace LP_PopovD_App
         }
         private static HockeyActor Actor(NpgsqlConnection c,string login)
         {
-            using var q=Cmd(c,"SELECT a.id_account,a.login,a.role,coalesce(h.last_name,''),coalesce(h.name,''),coalesce(h.middle_name,''),a.email,coalesce(to_jsonb(a)->>'phone','') FROM public.hockey_account a LEFT JOIN public.human h USING(id_human) WHERE lower(a.login)=lower(@login)",("login",login));
+            using var q=Cmd(c,"SELECT a.id_account,a.login,a.role,coalesce(h.last_name,''),coalesce(h.name,''),coalesce(h.middle_name,''),a.email,coalesce(to_jsonb(a)->>'phone',''),(to_jsonb(a)->>'phone_verified_utc') IS NOT NULL,(to_jsonb(a)->>'email_verified_utc') IS NOT NULL FROM public.hockey_account a LEFT JOIN public.human h USING(id_human) WHERE lower(a.login)=lower(@login)",("login",login));
             using var r=q.ExecuteReader();
             if(!r.Read()) throw new InvalidOperationException("Учётная запись не найдена.");
             string role=r.GetString(2);
             if(role is not ("user" or "manager" or "administrator"))
                 throw new InvalidOperationException("Недопустимая роль учётной записи. Обратитесь к системному администратору.");
-            return new(r.GetInt64(0),r.GetString(1),role,r.GetString(3),r.GetString(4),r.GetString(5),r.GetString(6)){Phone=r.GetString(7)};
+            return new(r.GetInt64(0),r.GetString(1),role,r.GetString(3),r.GetString(4),r.GetString(5),r.GetString(6)){Phone=r.GetString(7),PhoneVerified=r.GetBoolean(8),EmailVerified=r.GetBoolean(9)};
         }
         internal void Profile(string login,string last,string first,string middle,string? expectedRole=null,string? phone=null)
         {

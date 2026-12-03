@@ -8,7 +8,8 @@ namespace LP_PopovD_App
         private CapsuleButton registrationContinue=null!,changePasswordButton=null!;
         private bool profileEditing,accountEditing;
         private string[] accountOriginal=Array.Empty<string>();
-        private CapsuleButton accountSave=null!;
+        private CapsuleButton accountSave=null!,emailVerificationButton=null!,phoneVerificationButton=null!;
+        private bool accountEmailVerified,accountPhoneVerified;
         private string[] profileOriginal=Array.Empty<string>();
         private CapsuleButton profileSave=null!,switchSelected=null!,addOtherAccount=null!,terminateSelectedAccount=null!;
         private DeviceAccountSelector accountSelector=null!;
@@ -36,6 +37,8 @@ namespace LP_PopovD_App
             accountSave=new CapsuleButton{Text="РЕДАКТИРОВАТЬ",Primary=true,AccessibleName="Редактировать аккаунт"};
             profileSave=new CapsuleButton{Text="РЕДАКТИРОВАТЬ",Primary=true,AccessibleName="Редактировать профиль"};
             changePasswordButton=new CapsuleButton{Text="СМЕНИТЬ",Primary=true,AccessibleName="Сменить пароль"};
+            emailVerificationButton=new CapsuleButton{Text="ПОДТВЕРДИТЬ",AccessibleName="Подтвердить электронную почту"};
+            phoneVerificationButton=new CapsuleButton{Text="ПОДТВЕРДИТЬ",AccessibleName="Подтвердить телефон"};
             switchSelected=new CapsuleButton{Text="ПЕРЕКЛЮЧИТЬСЯ",Primary=true,AccessibleName="Переключиться на выбранный аккаунт"};
             addOtherAccount=new CapsuleButton{Text="ВОЙТИ В ДРУГОЙ АККАУНТ",AccessibleName="Войти в другой аккаунт"};
             terminateSelectedAccount=new CapsuleButton{Text="ВЫЙТИ ИЗ АККАУНТА",AccessibleName="Завершить сессию выбранного аккаунта"};
@@ -45,12 +48,12 @@ namespace LP_PopovD_App
             {control.Visible=false;Controls.Add(control);}
         }
         private IEnumerable<Control> ProfileControls()=>profileFields.Cast<Control>().Concat(accountFields).Concat(registrationFields)
-            .Concat(new Control[]{profileSave,registrationContinue,changePasswordButton,accountSave,accountSelector,switchSelected,addOtherAccount,terminateSelectedAccount});
+            .Concat(new Control[]{profileSave,registrationContinue,changePasswordButton,accountSave,emailVerificationButton,phoneVerificationButton,accountSelector,switchSelected,addOtherAccount,terminateSelectedAccount});
         private Control[] SectionTabOrder()=>screen switch
         {
             AppScreen.Profile=>profileFields.Cast<Control>().Append(profileSave).Append(backButton).ToArray(),
             AppScreen.RegistrationProfile=>registrationFields.Cast<Control>().Append(registrationContinue).Append(backButton).ToArray(),
-            AppScreen.Account=>accountFields.Cast<Control>().Append(changePasswordButton).Append(accountSave).Append(terminateSelectedAccount).Append(backButton).ToArray(),
+            AppScreen.Account=>accountFields.Cast<Control>().Append(emailVerificationButton).Append(phoneVerificationButton).Append(changePasswordButton).Append(accountSave).Append(terminateSelectedAccount).Append(backButton).ToArray(),
             _=>new Control[]{accountSelector,switchSelected,addOtherAccount,backButton}
         };
         private void LayoutProfileSections(float scale)
@@ -62,7 +65,7 @@ namespace LP_PopovD_App
                     var b=ProfileSceneDrawing.FieldBounds(i,ReferenceEquals(fields,accountFields));
                     fields[i].SceneBounds=b;fields[i].SetScale(ReferenceEquals(fields,accountFields)&&i==3?scale*.66f:scale);fields[i].Bounds=ToPixels(b);
                 }
-            foreach(var pair in new[]{(profileSave,ProfileSceneDrawing.SaveBounds),(registrationContinue,ProfileSceneDrawing.SaveBounds),(changePasswordButton,ProfileSceneDrawing.PasswordChangeBounds),(accountSave,ProfileSceneDrawing.AccountSaveBounds),(switchSelected,ProfileSceneDrawing.SwitchBounds),(addOtherAccount,ProfileSceneDrawing.AddBounds),(terminateSelectedAccount,ProfileSceneDrawing.TerminateBounds)})
+            foreach(var pair in new[]{(profileSave,ProfileSceneDrawing.SaveBounds),(registrationContinue,ProfileSceneDrawing.SaveBounds),(changePasswordButton,ProfileSceneDrawing.PasswordChangeBounds),(emailVerificationButton,ProfileSceneDrawing.EmailVerificationBounds),(phoneVerificationButton,ProfileSceneDrawing.PhoneVerificationBounds),(accountSave,ProfileSceneDrawing.AccountSaveBounds),(switchSelected,ProfileSceneDrawing.SwitchBounds),(addOtherAccount,ProfileSceneDrawing.AddBounds),(terminateSelectedAccount,ProfileSceneDrawing.TerminateBounds)})
             {pair.Item1.SetScale(scale);pair.Item1.Bounds=ToPixels(pair.Item2);}
             accountSelector.SetScale(scale);
             var selector=ToPixels(ProfileSceneDrawing.SelectorBounds);
@@ -73,7 +76,7 @@ namespace LP_PopovD_App
             foreach(var field in profileFields)field.Visible=screen==AppScreen.Profile;
             foreach(var field in accountFields)field.Visible=screen==AppScreen.Account;
             profileSave.Visible=screen==AppScreen.Profile;
-            changePasswordButton.Visible=accountSave.Visible=terminateSelectedAccount.Visible=screen==AppScreen.Account;
+            changePasswordButton.Visible=accountSave.Visible=terminateSelectedAccount.Visible=emailVerificationButton.Visible=phoneVerificationButton.Visible=screen==AppScreen.Account;
             foreach(var field in registrationFields)field.Visible=screen==AppScreen.RegistrationProfile;
             registrationContinue.Visible=screen==AppScreen.RegistrationProfile;
             accountSelector.Visible=switchSelected.Visible=addOtherAccount.Visible=screen==AppScreen.SwitchAccount;
@@ -82,6 +85,7 @@ namespace LP_PopovD_App
         }
         private void ClearProfileSections()
         {
+            accountEmailVerified=accountPhoneVerified=false;
             SetProfileEditing(false);SetAccountEditing(false);
             profileOriginal=Array.Empty<string>();accountOriginal=Array.Empty<string>();
             foreach(var field in profileFields.Concat(accountFields).Concat(registrationFields))field.Value="";
@@ -111,6 +115,7 @@ namespace LP_PopovD_App
             accountFields[0].Value=actor.Login;accountFields[1].Value=actor.Email;
             accountFields[2].Value=PhoneNumberRules.Display(actor.Phone);
             accountFields[3].Value="Пароль узнать нельзя, можно только сменить";
+            accountEmailVerified=actor.EmailVerified;accountPhoneVerified=actor.PhoneVerified;
             profileOriginal=profileFields.Select(field=>field.Value).ToArray();
             accountOriginal=accountFields.Take(3).Select(input=>input.Value).ToArray();
             SetProfileEditing(false);SetAccountEditing(false);
@@ -211,7 +216,16 @@ namespace LP_PopovD_App
         {
             accountEditing=editing;
             for(int i=0;i<accountFields.Length;i++)accountFields[i].IsReadOnly=!editing||i==3;
-            UpdateAccountEditCaption();
+            UpdateAccountEditCaption();UpdateContactButtons();
+        }
+        private void UpdateContactButtons()
+        {
+            if(emailVerificationButton==null||phoneVerificationButton==null)return;
+            emailVerificationButton.Text=accountEmailVerified?"ПОДТВЕРЖДЕНА":"ПОДТВЕРДИТЬ";
+            phoneVerificationButton.Text=accountPhoneVerified?"ПОДТВЕРЖДЁН":"ПОДТВЕРДИТЬ";
+            emailVerificationButton.Enabled=!accountEditing&&!accountEmailVerified&&!string.IsNullOrWhiteSpace(accountFields[1].Value);
+            phoneVerificationButton.Enabled=!accountEditing&&!accountPhoneVerified&&!string.IsNullOrWhiteSpace(accountFields[2].Value);
+            changePasswordButton.Enabled=!accountEditing;
         }
         private async void SaveAccountSection()
         {
@@ -247,32 +261,6 @@ namespace LP_PopovD_App
             }
             catch(Exception error){if(!IsDisposed&&!Disposing)SetProfileMessage(HockeyRepository.Error(error));}
             finally{preparingAction=false;}
-        }
-
-        private async void OpenPasswordChange()
-        {
-            if(Busy||screen!=AppScreen.Account||authenticatedAccountId is not long id)return;
-            preparingAction=true;
-            bool logout=false;
-            try
-            {
-                var contacts=await deviceSessions.RecoveryContactsAsync(id);
-                if(IsDisposed||Disposing||authenticatedAccountId!=id)return;
-                using var dialog=new PasswordChangeForm(deviceSessions,id,contacts);
-                if(dialog.ShowDialog(this)==DialogResult.OK)
-                {
-                    logout=dialog.LogoutAll;
-                    if(!logout)SetProfileMessage("Пароль изменён. Другие устройства отключены.");
-                }
-            }
-            catch(Exception error){if(!IsDisposed&&!Disposing)SetProfileMessage(HockeyRepository.Error(error));}
-            finally{preparingAction=false;}
-            if(logout&&!IsDisposed&&!Disposing)
-            {
-                if(deviceSessions.Warning is string warning)
-                    MessageBox.Show(this,warning,"Смена пароля",MessageBoxButtons.OK,MessageBoxIcon.Warning);
-                await ReturnAfterRevocationAsync();
-            }
         }
 
         private async Task CheckSessionOnTimerAsync()
@@ -320,6 +308,7 @@ namespace LP_PopovD_App
             authenticatedAccountId=null;authenticatedLogin=null;authenticatedRole=null;
             foreach(Form child in OwnedForms)child.Close();
             CancelButtonAnimation();DropTransition();CancelLoginAnimation();
+            ClearEmbeddedSection();
             scheduleBoard.ResetSession();ClearValues();ClearProfileSections();accounts.Reset();loginFlow.Reset();
             screen=AppScreen.Entry;sceneCache=null;loading=true;
             HideScreenControls();LayoutSceneControls();

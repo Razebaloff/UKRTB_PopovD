@@ -13,6 +13,8 @@ namespace LP_PopovD_App
         internal static readonly RectangleF SwitchBounds=new(555,425,490,54);
         internal static readonly RectangleF AddBounds=new(555,497,490,54);
         internal static readonly RectangleF PasswordChangeBounds=new(1060,517,245,55);
+        internal static readonly RectangleF EmailVerificationBounds=new(1060,359,245,55);
+        internal static readonly RectangleF PhoneVerificationBounds=new(1060,438,245,55);
         internal static readonly RectangleF AccountSaveBounds=new(395,610,390,54);
         internal static readonly RectangleF TerminateBounds=new(815,610,390,54);
         internal static readonly RectangleF MessageBounds=new(285,665,1030,27);
@@ -22,7 +24,7 @@ namespace LP_PopovD_App
             // Four rows and the action share the same central panel as Profile.
             const float rowHeight=55,step=79;
             float top=280;
-            return new(account?637.5f:590,top+row*step,account&&row==3?410:575,rowHeight);
+            return new(account?637.5f:590,top+row*step,account&&row>=1?410:575,rowHeight);
         }
         internal static RectangleF LabelBounds(int row,bool account=false)
         {
@@ -79,6 +81,8 @@ namespace LP_PopovD_App
                 {
                     if(screen==AppScreen.Account)
                     {
+                        JerseyDrawing.DrawCapsule(g,EmailVerificationBounds,"ПОДТВЕРДИТЬ",false);
+                        JerseyDrawing.DrawCapsule(g,PhoneVerificationBounds,"ПОДТВЕРДИТЬ",false);
                         JerseyDrawing.DrawCapsule(g,PasswordChangeBounds,"СМЕНИТЬ",true);
                         JerseyDrawing.DrawCapsule(g,AccountSaveBounds,"РЕДАКТИРОВАТЬ",true);
                         JerseyDrawing.DrawCapsule(g,TerminateBounds,"ВЫЙТИ ИЗ АККАУНТА",false);

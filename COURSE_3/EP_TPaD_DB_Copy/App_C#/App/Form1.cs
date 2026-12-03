@@ -69,11 +69,12 @@ namespace LP_PopovD_App
             AppScreen.RegistrationProfile => AppScreen.Entry,
             AppScreen.Information or AppScreen.Profile or AppScreen.Account => AppScreen.Menu,
             AppScreen.SwitchAccount => switchReturnScreen,
+            AppScreen.PasswordChange or AppScreen.VerifyContact => AppScreen.Account,
             AppScreen.Schedule => scheduleReturnScreen,
             _ => AppScreen.Entry
         };
 
-        private bool Busy => loading || preparingAction || successPreparing || stickAnimation.Active || transitionFrom != null || loginSuccess != null || verificationReveal != null;
+        private bool Busy => EmbeddedBusy || loading || preparingAction || successPreparing || stickAnimation.Active || transitionFrom != null || loginSuccess != null || verificationReveal != null;
         private SceneSurfaceKey CurrentKey => new(screen,
             screen == AppScreen.Login ? loginFlow.CodeRequested :
             screen == AppScreen.Registration && accounts.RegistrationCodeRequested);
@@ -420,6 +421,7 @@ namespace LP_PopovD_App
                     button == registrationButton ? AppScreen.RegistrationProfile :
                     button == entryScheduleButton || button == scheduleButton || (button == rentButton && IsOrdinaryUser) ? AppScreen.Schedule :
                     button == informationButton ? AppScreen.Information :
+                    button == changePasswordButton ? AppScreen.PasswordChange :
                     button == backButton ? BackTarget : null);
                 if (target.HasValue) await cache.GetAsync(new(target.Value));
                 if (button == submitButton && screen == AppScreen.Login)
@@ -456,7 +458,8 @@ namespace LP_PopovD_App
                 else if (button == submitButton) action = () => _ = SubmitAuthAsync();
                 else if (button == profileSave) action = SaveProfileSection;
                 else if (button == accountSave) action = SaveAccountSection;
-                else if (button == changePasswordButton) action = OpenPasswordChange;
+                else if (button == emailVerificationButton) action = () => _=NavigateAsync(AppScreen.VerifyContact,Center(button),verifyChannel:"email");
+                else if (button == phoneVerificationButton) action = () => _=NavigateAsync(AppScreen.VerifyContact,Center(button),verifyChannel:"sms");
                 else if (button == registrationContinue) action = ContinueRegistrationProfile;
                 else if (button == switchSelected) action = SwitchSelectedAccount;
                 else if (button == addOtherAccount) action = AddOtherAccount;
@@ -689,6 +692,7 @@ namespace LP_PopovD_App
             submitButton.SetScale(scale);
             backButton.SetScale(scale);
             LayoutProfileSections(scale);
+            LayoutEmbeddedSection();
             loginSavedAccountsButton.SetScale(scale);
             loginSavedAccountsButton.Bounds=ToPixels(new RectangleF(600,721,400,52));
             myOrdersButton.SetScale(scale);
@@ -700,7 +704,7 @@ namespace LP_PopovD_App
             backButton.Text = screen == AppScreen.Menu ? "КО ВХОДУ" : "НАЗАД";
             backButton.AccessibleName = backButton.Text;
             submitButton.Bounds = ToPixels(registration ? JerseyDrawing.SubmitBounds : JerseyDrawing.LoginSubmitBounds);
-            backButton.CrackLengthFactor=(screen is AppScreen.Profile or AppScreen.RegistrationProfile or AppScreen.Account) ? .45f : 1f;
+            backButton.CrackLengthFactor=(screen is AppScreen.Profile or AppScreen.RegistrationProfile or AppScreen.Account or AppScreen.PasswordChange or AppScreen.VerifyContact) ? .45f : 1f;
             backButton.Bounds = screen == AppScreen.Schedule
                 ? new Rectangle(
                     Math.Max(12, (int)(ClientSize.Width * .03125f)),
@@ -708,6 +712,7 @@ namespace LP_PopovD_App
                     Math.Max(96, (int)(ClientSize.Width * .108f)),
                     Math.Max(36, (int)(ClientSize.Height * .0645f)))
                 : ToPixels(ProfileSceneDrawing.IsSection(screen)?ProfileSceneDrawing.BackBounds(screen):
+                    IsEmbeddedScreen(screen)?new RectangleF(690,720,220,52):
                     screen is AppScreen.Menu or AppScreen.Information ? RinkDrawing.MenuBackBounds : JerseyDrawing.BackBounds);
         }
 
@@ -752,6 +757,8 @@ namespace LP_PopovD_App
             loginSavedAccountsButton.Visible=screen==AppScreen.Login&&!loginFlow.CodeRequested&&deviceSessions.Accounts.Count>0;
             backButton.Visible = !entry;
             ShowProfileSections();
+            if(embeddedSection!=null)embeddedSection.Visible=IsEmbeddedScreen(screen);
+            backButton.BringToFront();
             ConfigureTabNavigation();
             // Enter на кнопке вызывает именно выбранную Tab кнопку.
             // В формах авторизации Enter в TextBox выполняет Submit.
@@ -787,6 +794,11 @@ namespace LP_PopovD_App
                 mapButton.TabIndex = 0;
                 siteButton.TabIndex = 1;
                 backButton.TabIndex = 2;
+            }
+            else if(IsEmbeddedScreen(screen))
+            {
+                if(embeddedSection!=null)embeddedSection.TabIndex=0;
+                backButton.TabIndex=1;
             }
             else if(ProfileSceneDrawing.IsSection(screen))
             {
@@ -843,7 +855,7 @@ namespace LP_PopovD_App
 
         internal bool MoveFocusByTab(bool backwards)
         {
-            if (Busy || IsDisposed || Disposing) return false;
+            if (Busy || IsDisposed || Disposing || IsEmbeddedScreen(screen)) return false;
             Control[] elements = CurrentTabOrder()
                 .Where(control => control.Visible && control.Enabled)
                 .ToArray();
@@ -969,7 +981,7 @@ namespace LP_PopovD_App
             finally { changingValues = false; }
         }
 
-        private async Task NavigateAsync(AppScreen target, PointF origin, Bitmap? suppliedBefore = null,bool addAccount=false,HockeyActor? switchActor=null)
+        private async Task NavigateAsync(AppScreen target, PointF origin, Bitmap? suppliedBefore = null,bool addAccount=false,HockeyActor? switchActor=null,string? verifyChannel=null)
         {
             if (Busy || surfaces == null || screen == target ||
                 (target==AppScreen.SwitchAccount&&screen is not (AppScreen.Menu or AppScreen.Login)))
@@ -977,6 +989,7 @@ namespace LP_PopovD_App
             SceneSurfaceCache cache = surfaces;
             preparingAction = true;
             Bitmap? before = suppliedBefore;
+            UserControl? pendingEmbedded=null;
             try
             {
                 Bitmap? next = await cache.GetAsync(new(target));
@@ -1017,6 +1030,11 @@ namespace LP_PopovD_App
                         HideScreenControls();await LoadSceneAsync();return;
                     }
                 }
+                if(IsEmbeddedScreen(target))
+                {
+                    pendingEmbedded=await CreateEmbeddedSectionAsync(target,verifyChannel);
+                    if(cache!=surfaces||IsDisposed||Disposing)return;
+                }
                 if(target==AppScreen.SwitchAccount)
                 {
                     await deviceSessions.RefreshAccountRolesAsync();
@@ -1026,6 +1044,12 @@ namespace LP_PopovD_App
                     profileButton.SetExpanded(true);
                 before ??= CaptureScreen();
                 HideScreenControls();
+                ClearEmbeddedSection();
+                if(pendingEmbedded!=null)
+                {
+                    embeddedSection=pendingEmbedded;pendingEmbedded=null;
+                    embeddedSection.Visible=false;Controls.Add(embeddedSection);
+                }
                 if(switchActor!=null)ApplyActor(switchActor);
                 ClearProfileSections();
                 if(target==AppScreen.RegistrationProfile&&registrationProfile is { } draft)
@@ -1083,7 +1107,7 @@ namespace LP_PopovD_App
                     ShowScreenControls();Invalidate(true);
                 }
             }
-            finally { before?.Dispose(); if (cache == surfaces) preparingAction = false; }
+            finally { pendingEmbedded?.Dispose();before?.Dispose(); if (cache == surfaces) preparingAction = false; }
         }
 
         private void DropTransition()
@@ -1115,6 +1139,7 @@ namespace LP_PopovD_App
             else if(screen==AppScreen.Profile)profileFields[0].FocusInput();
             else if(screen==AppScreen.Account)accountFields[0].FocusInput();
             else if(screen==AppScreen.SwitchAccount)accountSelector.Focus();
+            else if(IsEmbeddedScreen(screen))embeddedSection?.SelectNextControl(null,true,true,true,true);
             else if (screen == AppScreen.Schedule) scheduleBoard.Focus();
             else if (focusCodeAfterTransition) { codeInput.FocusInput(); focusCodeAfterTransition = false; }
             else if (screen is AppScreen.Login or AppScreen.Registration) loginInput.FocusInput();
@@ -1263,6 +1288,7 @@ namespace LP_PopovD_App
                     if (cleanSurface == null || cache != surfaces || IsDisposed || Disposing) return;
                     string verifiedCode=codeInput.Value.Trim();
                     string verifiedLogin=accounts.CompleteLogin(verifiedCode);
+                    string? verifiedEmail=accounts.LastVerifiedEmail;
                     // Только после проверки пароля и кода разрешаем заполнять служебный профиль.
                     try
                     {
@@ -1284,6 +1310,11 @@ namespace LP_PopovD_App
                         throw new InvalidOperationException(HockeyRepository.Error(error), error);
                     }
                     await SaveVerifiedDeviceLoginAsync(successActor!);
+                    if(verifiedEmail!=null&&deviceSessions.HasSavedSession(successActor!.Id))
+                    {
+                        try{await deviceSessions.MarkContactVerifiedAsync(successActor.Id,"email",verifiedEmail);}
+                        catch(Exception error){if(!IsDisposed&&!Disposing)MessageBox.Show(this,HockeyRepository.Error(error),"Подтверждение почты",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+                    }
                     if(cache!=surfaces||IsDisposed||Disposing)return;
                     await StartSuccessAnimation(cleanSurface, registration: false);
                 }
@@ -1539,7 +1570,7 @@ namespace LP_PopovD_App
         {
             if (exporting || Busy) return;
             AppScreen exportScreen = screen;
-            if(ProfileSceneDrawing.IsSection(exportScreen))
+            if(ProfileSceneDrawing.IsSection(exportScreen)||IsEmbeddedScreen(exportScreen))
             {
                 // Do not export personal data with the artwork shortcut.
                 return;

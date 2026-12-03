@@ -109,6 +109,8 @@ namespace LP_PopovD_App
                     // Form1, не встроенный рисунок хоккейного поля.
                     break;
                 case AppScreen.Information:
+                case AppScreen.PasswordChange:
+                case AppScreen.VerifyContact:
                     HeaderDrawing.Draw(g, viewport, includeSticks);
                     break;
                 case AppScreen.RegistrationProfile:

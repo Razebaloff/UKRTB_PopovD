@@ -4,11 +4,15 @@ using System.Globalization;
 
 namespace LP_PopovD_App
 {
-    internal sealed class PasswordChangeForm:Form
+    internal sealed class PasswordChangePanel:UserControl
     {
         private readonly DeviceAccountSessions sessions;
         private readonly long accountId;
         private readonly PasswordRecoveryContacts contacts;
+        private readonly string? verifyChannel;
+        private readonly CheckBox logoutAll=new(){Text="Выйти на всех устройствах (рекомендуется)",Checked=true,Dock=DockStyle.Fill};
+        internal bool IsBusy=>busy;
+        internal event Action<bool>? Completed;
         private readonly ComboBox channel=new(){DropDownStyle=ComboBoxStyle.DropDownList};
         private readonly TextBox code=new(){MaxLength=6,Enabled=false};
         private readonly TextBox password=new(){UseSystemPasswordChar=true,MaxLength=128,Enabled=false};
@@ -21,41 +25,42 @@ namespace LP_PopovD_App
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<long,DateTimeOffset> LastSend=new();
         private int failures;
         private bool busy;
-        internal bool LogoutAll{get;private set;}
-        internal PasswordChangeForm(DeviceAccountSessions sessions,long id,PasswordRecoveryContacts contacts)
+        internal PasswordChangePanel(DeviceAccountSessions sessions,long id,PasswordRecoveryContacts contacts,string? verifyChannel=null)
         {
-            this.sessions=sessions;accountId=id;this.contacts=contacts;
-            Text="Территория хоккея — смена пароля";
-            StartPosition=FormStartPosition.CenterParent;FormBorderStyle=FormBorderStyle.FixedDialog;
-            MaximizeBox=MinimizeBox=false;ShowInTaskbar=false;AutoScaleMode=AutoScaleMode.Dpi;
-            ClientSize=new Size(680,460);BackColor=Color.FromArgb(12,34,57);ForeColor=Color.FromArgb(239,249,255);
+            this.sessions=sessions;accountId=id;this.contacts=contacts;this.verifyChannel=verifyChannel;
+            AccessibleName=verifyChannel==null?"Смена пароля":"Подтверждение контакта";
+            AutoScaleMode=AutoScaleMode.None;
+            BackColor=Color.FromArgb(12,34,57);ForeColor=Color.FromArgb(239,249,255);
             Font=new Font("Segoe UI",11);
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(24),ColumnCount=2,RowCount=8};
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,190));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            foreach(int height in new[]{38,50,45,45,45,45,70,45})layout.RowStyles.Add(new RowStyle(SizeType.Absolute,height));
-            var header=new Label{Text="Подтвердите личность и задайте новый пароль",Dock=DockStyle.Fill,Font=new Font(Font,FontStyle.Bold)};
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,40));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,60));
+            foreach(float height in new[]{10f,12f,11f,11f,11f,11f,22f,12f})layout.RowStyles.Add(new RowStyle(SizeType.Percent,height));
+            layout.AutoScroll=true;
+            var header=new Label{Text=verifyChannel==null?"СМЕНА ПАРОЛЯ — подтвердите личность":"ПОДТВЕРЖДЕНИЕ КОНТАКТА",Dock=DockStyle.Fill,Font=new Font(Font,FontStyle.Bold)};
             layout.Controls.Add(header,0,0);layout.SetColumnSpan(header,2);
             void Field(string label,Control field,int row)
             {
                 layout.Controls.Add(new Label{Text=label,AutoSize=true,Anchor=AnchorStyles.Left},0,row);
                 field.Dock=DockStyle.Fill;field.BackColor=Color.FromArgb(24,46,70);field.ForeColor=ForeColor;layout.Controls.Add(field,1,row);
             }
-            if(!string.IsNullOrWhiteSpace(contacts.Email))channel.Items.Add("Электронная почта");
-            if(!string.IsNullOrWhiteSpace(contacts.VerifiedPhone))channel.Items.Add("SMS на подтверждённый номер");
+            if(verifyChannel!="sms"&&!string.IsNullOrWhiteSpace(contacts.Email))channel.Items.Add("Электронная почта");
+            if(verifyChannel!="email"&&!string.IsNullOrWhiteSpace(contacts.VerifiedPhone))channel.Items.Add(verifyChannel==null?"SMS на подтверждённый номер":"SMS на номер аккаунта");
             if(channel.Items.Count>0)channel.SelectedIndex=0;
             Field("Способ подтверждения",channel,1);
             layout.Controls.Add(send,1,2);
-            Field("Код подтверждения",code,3);Field("Новый пароль",password,4);Field("Повторите пароль",repeat,5);
-            status.ForeColor=Color.FromArgb(176,214,235);status.Text=string.IsNullOrEmpty(contacts.VerifiedPhone)
-                ?"SMS недоступно: номер не подтверждён. Используйте электронную почту.":"Код действует 10 минут.";
+            Field("Код подтверждения",code,3);
+            if(verifyChannel==null){Field("Новый пароль",password,4);Field("Повторите пароль",repeat,5);}
+            else confirm.Text="ПОДТВЕРДИТЬ КОНТАКТ";
+            status.ForeColor=Color.FromArgb(176,214,235);status.Text=channel.Items.Count==0
+                ?"Нет подтверждённых контактов. Вернитесь в аккаунт и подтвердите почту или телефон.":"Код действует 10 минут.";
             layout.Controls.Add(status,0,6);layout.SetColumnSpan(status,2);
-            var cancel=new Button{Text="НАЗАД",DialogResult=DialogResult.Cancel};
-            foreach(var button in new[]{send,confirm,cancel})
+            foreach(var button in new[]{send,confirm})
             {
                 button.Dock=DockStyle.Fill;button.FlatStyle=FlatStyle.Flat;button.BackColor=Color.FromArgb(26,94,137);button.ForeColor=ForeColor;
             }
-            layout.Controls.Add(cancel,0,7);layout.Controls.Add(confirm,1,7);Controls.Add(layout);
-            CancelButton=cancel;send.Enabled=channel.Items.Count>0;
+            if(verifyChannel==null)layout.Controls.Add(logoutAll,0,7);
+            layout.Controls.Add(confirm,1,7);Controls.Add(layout);
+            send.Enabled=channel.Items.Count>0;
             channel.SelectedIndexChanged+=(_,_)=>{ClearChallenge();UpdateControls();};
             send.Click+=async (_,_)=>await SendAsync();
             confirm.Click+=async (_,_)=>await ConfirmAsync();
@@ -63,7 +68,9 @@ namespace LP_PopovD_App
         private void UpdateControls()
         {
             channel.Enabled=!busy;send.Enabled=!busy&&channel.SelectedIndex>=0;
-            code.Enabled=password.Enabled=repeat.Enabled=confirm.Enabled=!busy&&digest!=null;
+            code.Enabled=confirm.Enabled=!busy&&digest!=null;
+            password.Enabled=repeat.Enabled=verifyChannel==null&&!busy&&digest!=null;
+            logoutAll.Enabled=!busy;
         }
         private void ClearChallenge()
         {
@@ -83,15 +90,17 @@ namespace LP_PopovD_App
                 string destination=sms?contacts.VerifiedPhone:contacts.Email;
                 string otp=RandomNumberGenerator.GetInt32(0,1000000).ToString("D6",CultureInfo.InvariantCulture);
                 LastSend[accountId]=DateTimeOffset.UtcNow;
-                if(sms)await HockeyVerificationSms.SendAsync(destination,otp,EmailCodePurpose.PasswordChange);
-                else await HockeyVerificationMail.SendAsync(destination,otp,EmailCodePurpose.PasswordChange);
+                var purpose=verifyChannel==null?EmailCodePurpose.PasswordChange:EmailCodePurpose.ContactVerification;
+                if(sms)await HockeyVerificationSms.SendAsync(destination,otp,purpose);
+                else await HockeyVerificationMail.SendAsync(destination,otp,purpose);
+                if(IsDisposed||Disposing)return;
                 secret=RandomNumberGenerator.GetBytes(32);
                 digest=HMACSHA256.HashData(secret,Encoding.ASCII.GetBytes(otp));
                 sentChannel=sms?"sms":"email";sentContact=destination;expires=DateTimeOffset.UtcNow.AddMinutes(10);
-                status.Text="Код отправлен. Введите его и новый пароль.";code.Focus();
+                status.Text=verifyChannel==null?"Код отправлен. Введите его и новый пароль.":"Код отправлен. Введите его для подтверждения контакта.";
             }
-            catch(Exception error){ClearChallenge();status.Text=HockeyRepository.Error(error);}
-            finally{busy=false;UpdateControls();}
+            catch(Exception error){if(!IsDisposed&&!Disposing){ClearChallenge();status.Text=HockeyRepository.Error(error);}}
+            finally{busy=false;if(!IsDisposed&&!Disposing){UpdateControls();if(code.Enabled)code.Focus();}}
         }
         private async Task ConfirmAsync()
         {
@@ -106,25 +115,26 @@ namespace LP_PopovD_App
                 else status.Text="Неверный код подтверждения.";
                 return;
             }
-            if(password.Text.Length is <8 or >128||string.IsNullOrWhiteSpace(password.Text)||password.Text!=repeat.Text)
+            if(verifyChannel==null&&(password.Text.Length is <8 or >128||string.IsNullOrWhiteSpace(password.Text)||password.Text!=repeat.Text))
             {status.Text="Введите совпадающие пароли длиной от 8 до 128 символов.";return;}
-            var choice=MessageBox.Show(this,"Рекомендуем выйти из аккаунта на всех устройствах, включая это.\n\nДа — выйти со всех устройств.\nНет — сохранить только текущий вход.\nОтмена — не менять пароль.","Безопасность аккаунта",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
-            if(choice==DialogResult.Cancel)return;
-            if(DateTimeOffset.UtcNow>=expires)
-            {ClearChallenge();UpdateControls();status.Text="Код истёк. Запросите новый.";return;}
-            bool all=choice==DialogResult.Yes;
+            bool all=verifyChannel==null&&logoutAll.Checked;
             string selectedChannel=sentChannel,selectedContact=sentContact,newPassword=password.Text;
-            busy=true;UpdateControls();
+            busy=true;UpdateControls();bool completed=false;
             try
             {
-                await sessions.ChangePasswordAsync(accountId,selectedChannel,selectedContact,newPassword,all);
-                LogoutAll=all;ClearChallenge();password.Clear();repeat.Clear();busy=false;
-                DialogResult=DialogResult.OK;Close();
+                if(verifyChannel==null)await sessions.ChangePasswordAsync(accountId,selectedChannel,selectedContact,newPassword,all);
+                else await sessions.MarkContactVerifiedAsync(accountId,selectedChannel,selectedContact);
+                if(IsDisposed||Disposing)return;
+                ClearChallenge();password.Clear();repeat.Clear();completed=true;
             }
-            catch(Exception error){ClearChallenge();password.Clear();repeat.Clear();status.Text=HockeyRepository.Error(error);}
-            finally{busy=false;if(!IsDisposed)UpdateControls();}
+            catch(Exception error){if(!IsDisposed&&!Disposing){ClearChallenge();password.Clear();repeat.Clear();status.Text=HockeyRepository.Error(error);}}
+            finally{busy=false;if(!IsDisposed&&!Disposing)UpdateControls();}
+            if(completed&&!IsDisposed&&!Disposing)Completed?.Invoke(all);
         }
-        protected override void OnFormClosing(FormClosingEventArgs e)
-        {if(busy){e.Cancel=true;return;}ClearChallenge();password.Clear();repeat.Clear();base.OnFormClosing(e);}
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing&&!IsDisposed){ClearChallenge();password.Clear();repeat.Clear();if(verifyChannel!=null){password.Dispose();repeat.Dispose();logoutAll.Dispose();}}
+            base.Dispose(disposing);
+        }
     }
 }

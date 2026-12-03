@@ -355,6 +355,23 @@ namespace LP_PopovD_App
             finally{operations.Release();}
         }
 
+        internal async Task MarkContactVerifiedAsync(long accountId,string channel,string contact)
+        {
+            await operations.WaitAsync();
+            try
+            {
+                var entry=vault.Entries.FirstOrDefault(e=>e.Id==accountId)
+                    ??throw new InvalidOperationException("Сессия завершена. Войдите заново.");
+                await using var c=await OpenAsync();
+                await using(var check=Command(c,"SELECT to_regprocedure('public.hockey_mark_contact_verified(bigint,uuid,bytea,text,text)') IS NOT NULL"))
+                    if(await check.ExecuteScalarAsync() is not true)
+                        throw new InvalidOperationException("Выполните Task27-Verified_contacts_and_orders.sql в PostgreSQL.");
+                await using var cmd=Command(c,"SELECT public.hockey_mark_contact_verified(@id,@device,@digest,@channel,@contact)",
+                    ("id",accountId),("device",vault.Device),("digest",SHA256.HashData(entry.Token)),("channel",channel),("contact",contact));
+                await cmd.ExecuteNonQueryAsync();
+            }
+            finally{operations.Release();}
+        }
         internal async Task<PasswordRecoveryContacts> RecoveryContactsAsync(long accountId)
         {
             await operations.WaitAsync();

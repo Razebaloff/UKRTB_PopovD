@@ -20,7 +20,7 @@ namespace LP_PopovD_App
         internal AccountEditConfirmationForm(HockeyActor old,string login,string email,string phone)
         {
             this.old=old;
-            if(!string.Equals(email,old.Email,StringComparison.OrdinalIgnoreCase))contacts.Enqueue((email,false));
+            if(!string.Equals(email,old.Email,StringComparison.Ordinal))contacts.Enqueue((email,false));
             if(phone.Length>0&&phone!=old.Phone)contacts.Enqueue((PhoneNumberRules.NormalizeRussian(phone),true));
             Text="Территория хоккея — подтверждение изменений";StartPosition=FormStartPosition.CenterParent;
             FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;ShowInTaskbar=false;
