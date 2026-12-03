@@ -13,6 +13,11 @@ namespace LP_PopovD_App
         internal string Email{get;init;}="";
         internal decimal CancellationFee{get;init;}
     }
+    internal static class OrderLifecycle
+    {
+        internal static bool IsHistory(HockeyOrder order,DateTime now)=>
+            order.Status is "Отменён" or "Получен" || TrainingSchedule.EndAt(order.Date,order.Slot)<=now;
+    }
     internal static class CancellationPolicy
     {
         internal static decimal Estimate(decimal price,DateTime start,DateTime now)=>

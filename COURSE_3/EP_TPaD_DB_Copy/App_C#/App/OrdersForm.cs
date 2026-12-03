@@ -9,6 +9,17 @@ namespace LP_PopovD_App
         private HockeyActor actor;
         private readonly string initialRole;
         private bool OwnOnly => initialRole == "user";
+        private readonly bool history;
+        private readonly System.Windows.Forms.Timer expiryTimer=new(){Interval=1000};
+        private DateTime lastClockMinute=DateTime.MinValue;
+        private sealed class StableGrid:DataGridView
+        {
+            internal StableGrid()
+            {
+                DoubleBuffered=true;
+                SetStyle(ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);
+            }
+        }
         private Button? viewButton, editButton, cancelButton, confirmButton, deleteButton;
         internal bool IsBusy=>operationBusy;
         internal event Action? AccessRevoked;
@@ -16,7 +27,7 @@ namespace LP_PopovD_App
         private readonly Label hint = new(){AutoSize=true,ForeColor=Color.FromArgb(176,214,235),Margin=new Padding(4,10,4,4)};
         private IReadOnlyList<HockeyOrder> orders=Array.Empty<HockeyOrder>();
         private List<HockeyOrder> visible=new();
-        private readonly DataGridView grid=new(){ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,Dock=DockStyle.Fill,RowHeadersVisible=false};
+        private readonly DataGridView grid=new StableGrid(){ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill,Dock=DockStyle.Fill,RowHeadersVisible=false};
         private readonly TextBox search=new(){Width=255,PlaceholderText="Арендатор / логин / ID / дата / время"};
         private readonly ComboBox status=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=135};
         private readonly ComboBox zone=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=110};
@@ -46,15 +57,15 @@ namespace LP_PopovD_App
         private readonly TextBox middle=new(){Width=150,MaxLength=100,PlaceholderText="Отчество"};
         private readonly FlowLayoutPanel actions=new(){Dock=DockStyle.Bottom,Height=92,AutoScroll=true,WrapContents=true,Padding=new Padding(16,7,16,7)};
         private readonly FlowLayoutPanel footerInfo=new(){Dock=DockStyle.Bottom,Height=29,WrapContents=false,Padding=new Padding(16,0,16,0)};
-        internal OrdersPanel(string login, bool userOnly=false, Guid? selectedOrder=null,(HockeyActor Actor,IReadOnlyList<HockeyOrder> Orders)? initialSnapshot=null)
+        internal OrdersPanel(string login, bool userOnly=false, Guid? selectedOrder=null,(HockeyActor Actor,IReadOnlyList<HockeyOrder> Orders)? initialSnapshot=null,bool history=false)
         {
-            this.login=login; var initial=initialSnapshot??db.OrderSnapshot(login,userOnly); actor=initial.Actor; initialRole=actor.Role;
+            this.login=login;this.history=history; var initial=initialSnapshot??db.OrderSnapshot(login,userOnly); actor=initial.Actor; initialRole=actor.Role;
             if(userOnly && !OwnOnly) throw new InvalidOperationException("Роль изменилась. Войдите заново.");
             Text=OwnOnly?"Территория хоккея — мои заказы":actor.Role=="manager"?"Территория хоккея — обработка заказов":"Территория хоккея — администрирование заказов";
             AutoScaleMode=AutoScaleMode.None;
             BackColor=IceDetailsPage.Background;ForeColor=IceDetailsPage.Ink;
             DoubleBuffered=true;Padding=new Padding(8,3,8,6);
-            heading.Text=OwnOnly?"МОИ ЗАКАЗЫ":actor.Role=="manager"?"ОБРАБОТКА ЗАКАЗОВ":"ВСЕ ЗАКАЗЫ";
+            heading.Text=OwnOnly?(history?"ИСТОРИЯ ЗАКАЗОВ":"МОИ ЗАКАЗЫ"):actor.Role=="manager"?"ОБРАБОТКА ЗАКАЗОВ":"ВСЕ ЗАКАЗЫ";
             heading.ForeColor=IceDetailsPage.Ink;
             top.BackColor=IceDetailsPage.Surface;actions.BackColor=IceDetailsPage.Background;footerInfo.BackColor=IceDetailsPage.Background;
             top.Controls.Add(new Label{AutoSize=true,Text="ФИЛЬТРЫ  ·  "+actor.Login+"  ·  "+RoleLabel(actor.Role),Padding=new Padding(0,6,8,0),ForeColor=IceDetailsPage.Muted});
@@ -68,9 +79,11 @@ namespace LP_PopovD_App
             string[] names=OwnOnly?new[]{"—","Дата","Время","Зона","Статус","Цена","Арендатор","ID"}:new[]{"—","Дата","Время","Зона","Статус","Цена","Арендатор","ID","Логин"};
             for(int i=0;i<sortFields.Length;i++){sortFields[i].Items.AddRange(names);sortFields[i].SelectedIndex=i==0?1:0;}
             Label Caption(string value)=>new(){Text=value,AutoSize=true,Padding=new Padding(0,6,0,0)};
-            top.Controls.AddRange(new Control[]{search,status,zone,slotFilter,Caption("С"),from,Caption("По"),to});
-            top.SetFlowBreak(to,true);
-            top.Controls.AddRange(new Control[]{useMin,minPrice,useMax,maxPrice,Button("Сбросить",ResetFilters),AsyncButton("Обновить",ReloadAsync)});
+            top.Controls.AddRange(new Control[]{search,status,zone,slotFilter});
+            top.SetFlowBreak(slotFilter,true);
+            top.Controls.AddRange(new Control[]{Caption("Дата с"),from,Caption("по"),to,useMin,minPrice,useMax,maxPrice});
+            top.SetFlowBreak(maxPrice,true);
+            top.Controls.AddRange(new Control[]{Button("Сбросить",ResetFilters),AsyncButton("Обновить",ReloadAsync)});
             top.SetFlowBreak(top.Controls[top.Controls.Count-1],true);
             top.Controls.Add(Caption("Сортировка"));
             for(int i=0;i<sortFields.Length;i++){top.Controls.Add(sortFields[i]);top.Controls.Add(descending[i]);}
@@ -78,6 +91,7 @@ namespace LP_PopovD_App
             removeSort=Button("Убрать сортировку",()=>{if(sortCount>1){sortCount--;sortFields[sortCount].SelectedIndex=0;descending[sortCount].Checked=false;UpdateSortVisibility();Filter();}});
             top.Controls.Add(addSort);top.Controls.Add(removeSort);
             top.SetFlowBreak(removeSort,true);top.Controls.Add(filterHint);
+            filterHint.Visible=false;
             minPrice.Enabled=maxPrice.Enabled=false;
             search.TextChanged+=(_,_)=>Filter(); status.SelectedIndexChanged+=(_,_)=>Filter();zone.SelectedIndexChanged+=(_,_)=>Filter();
             slotFilter.SelectedIndexChanged+=(_,_)=>Filter();from.ValueChanged+=(_,_)=>Filter();to.ValueChanged+=(_,_)=>Filter();
@@ -103,7 +117,14 @@ namespace LP_PopovD_App
             grid.RowTemplate.Height=42;
             grid.ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
             grid.ColumnHeadersHeight=42;
-            grid.CellPainting+=PaintStatusCell;
+            // Let the buffered grid paint the whole cell once, including status text.
+            grid.CellFormatting+=(_,e)=>
+            {
+                if(e.RowIndex<0||e.ColumnIndex!=5)return;
+                string statusText=e.Value?.ToString()??"";
+                Color ink=statusText switch{"Подтверждён"=>Color.FromArgb(147,232,193),"Отменён"=>Color.FromArgb(255,171,180),"Новый"=>Color.FromArgb(255,218,153),_=>IceDetailsPage.Ink};
+                e.CellStyle.ForeColor=ink;e.CellStyle.SelectionForeColor=ink;
+            };
             foreach(var name in new[]{"ID","Дата","Время","Зоны","Арендатор","Статус","Цена, ₽","Логин"})
             {var i=grid.Columns.Add(name,name);grid.Columns[i].SortMode=DataGridViewColumnSortMode.NotSortable;}
             grid.Columns[0].FillWeight=85;
@@ -118,7 +139,7 @@ namespace LP_PopovD_App
             viewButton=AsyncButton("Детали заказа",ViewOrder);actions.Controls.Add(viewButton);
             grid.CellDoubleClick+=async (_,e)=>{if(e.RowIndex>=0)await RunOperation(ViewOrder);};
             if(initialRole=="manager"){confirmButton=AsyncButton("Подтвердить заказ",()=>Change("confirm"));actions.Controls.Add(confirmButton);}
-            cancelButton=AsyncButton("Отменить заказ",()=>Change("cancel")); actions.Controls.Add(cancelButton);
+            if(!history){cancelButton=AsyncButton("Отменить заказ",()=>Change("cancel")); actions.Controls.Add(cancelButton);}
             if(initialRole=="administrator"){editButton=AsyncButton("Изменить цену",Edit);actions.Controls.Add(editButton);}
             if(initialRole=="administrator"){deleteButton=AsyncButton("Удалить отменённый",()=>Change("delete"));actions.Controls.Add(deleteButton);}
             actions.Controls.Add(AsyncButton("Excel (.xlsx)",()=>Export(false)));
@@ -139,6 +160,12 @@ namespace LP_PopovD_App
             SizeChanged+=(_,_)=>ApplyLayout();
             ApplyLayout();
             orders=initial.Orders;Filter();
+            expiryTimer.Tick+=(_,_)=>{
+                if(!OwnOnly||operationBusy||!Visible||detailsPanel!=null)return;
+                var now=CentreNow();var minute=now.AddTicks(-(now.Ticks%TimeSpan.TicksPerMinute));
+                if(minute==lastClockMinute)return;lastClockMinute=minute;Filter();
+            };
+            expiryTimer.Start();
             if(selectedOrder.HasValue)
             {
                 int index=visible.FindIndex(x=>x.Id==selectedOrder.Value);
@@ -179,6 +206,10 @@ namespace LP_PopovD_App
             }
             finally{top.ResumeLayout(true);}
         }
+        internal void SetHistoryAction(Action action)
+        {
+            if(OwnOnly&&!history){actions.Controls.Add(Button("ИСТОРИЯ ЗАКАЗОВ",action));lastScale=0;ApplyLayout();}
+        }
         internal void SetReturnAction(Action action)
         {
             actions.Controls.Add(Button("НАЗАД",action));
@@ -211,10 +242,18 @@ namespace LP_PopovD_App
                     foreach(var control in top.Controls.Cast<Control>().Concat(actions.Controls.Cast<Control>()))
                     {
                         if(control is CapsuleButton capsule){capsule.SetScale(scale*.9f);capsule.AutoSize=false;capsule.Width=(int)(Math.Max(135,control.Text.Length*8+32)*scale);capsule.Height=(int)(42*scale);}
+                        else if(control is Label or CheckBox)
+                        {
+                            control.Margin=new Padding(5,5,5,5);control.AutoSize=false;
+                            control.Height=(int)(42*scale);
+                            control.Width=Math.Max(38,TextRenderer.MeasureText(control.Text,interfaceFont).Width+(control is CheckBox?26:12));
+                            if(control is Label label)label.TextAlign=ContentAlignment.MiddleLeft;
+                        }
                         else if(control is IceFilterFrame frame)
                         {
                             var editor=frame.Editor;frame.Font=interfaceFont;editor.Font=interfaceFont;
                             int w=editor==search?290:editor==from||editor==to?160:editor==slotFilter?175:editor==minPrice||editor==maxPrice?142:170;
+                            frame.Margin=new Padding(5,5,5,5);
                             frame.SetFrameSize((int)(w*scale),Math.Max(36,(int)(42*scale)));
                         }
                     }
@@ -226,44 +265,16 @@ namespace LP_PopovD_App
                     old?.Dispose();oldHeading?.Dispose();oldGrid?.Dispose();
                 }
                 heading.Height=(int)(48*scale);
-                top.Height=Math.Clamp((int)(203*scale),90,Math.Max(90,Height*42/100));
+                top.Height=Math.Clamp((int)(265*scale),90,Math.Max(90,Height*45/100));
                 actions.Height=Math.Clamp((int)(100*scale),54,Math.Max(54,Height*24/100));
                 footerInfo.Height=(int)(31*scale);
             }
             finally{top.ResumeLayout(true);actions.ResumeLayout(true);ResumeLayout(true);}
         }
-        private void PaintStatusCell(object? sender,DataGridViewCellPaintingEventArgs e)
-        {
-            if(e.RowIndex<0||e.ColumnIndex!=5||e.Graphics==null)return;
-            Rectangle clip=Rectangle.Intersect(e.CellBounds,e.ClipBounds);
-            if(clip.Width<=0||clip.Height<=0){e.Handled=true;return;}
-            var state=e.Graphics.Save();
-            try
-            {
-                e.Graphics.SetClip(clip,System.Drawing.Drawing2D.CombineMode.Intersect);
-                e.PaintBackground(clip,true);
-                string value=e.FormattedValue?.ToString()??"";
-                Color color=value switch{"Подтверждён"=>Color.FromArgb(30,112,105),"Отменён"=>Color.FromArgb(119,56,70),"Новый"=>Color.FromArgb(112,82,42),_=>Color.FromArgb(60,82,101)};
-                var r=Rectangle.Inflate(e.CellBounds,-5,-5);
-                if(r.Width>4&&r.Height>4)
-                {
-                    e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                    using var shape=JerseyDrawing.Capsule(r);using var brush=new SolidBrush(color);
-                    e.Graphics.FillPath(brush,shape);
-                    // DrawString respects the cell's graphics clipping region.
-                    using var ink=new SolidBrush(Color.White);
-                    using var format=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap};
-                    using var font=new Font(grid.Font.FontFamily,Math.Min(grid.Font.Size,Math.Max(9,r.Height-5)),GraphicsUnit.Pixel);
-                    e.Graphics.DrawString(value,font,ink,Rectangle.Inflate(r,-4,-1),format);
-                }
-            }
-            finally{e.Graphics.Restore(state);}
-            e.Handled=true;
-        }
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if(disposing){interfaceFont?.Dispose();headingFont?.Dispose();gridFont?.Dispose();}
+            if(disposing){expiryTimer.Stop();expiryTimer.Dispose();interfaceFont?.Dispose();headingFont?.Dispose();gridFont?.Dispose();}
         }
         private static string RoleLabel(string role)=>role switch{"administrator"=>"Администратор","manager"=>"Менеджер",_=>"Пользователь"};
         private Button Button(string title,Action act)
@@ -281,10 +292,10 @@ namespace LP_PopovD_App
         private async Task RunOperation(Func<Task> action)
         {
             if(operationBusy)return;
-            operationBusy=true;top.Enabled=grid.Enabled=actions.Enabled=false;UseWaitCursor=true;
+            operationBusy=true;top.Enabled=actions.Enabled=false;UseWaitCursor=true;
             try{await action();}
             catch(Exception e){if(!IsDisposed&&!Disposing)hint.Text=HockeyRepository.Error(e);}
-            finally{operationBusy=false;if(!IsDisposed&&!Disposing){top.Enabled=grid.Enabled=actions.Enabled=true;UseWaitCursor=false;UpdateActions();}}
+            finally{operationBusy=false;if(!IsDisposed&&!Disposing){top.Enabled=actions.Enabled=true;UseWaitCursor=false;UpdateActions();}}
         }
         private void VerifyRole(HockeyActor current)
         {
@@ -338,13 +349,19 @@ namespace LP_PopovD_App
                 from.Checked?from.Value.Date:null,to.Checked?to.Value.Date:null,
                 useMin.Checked?minPrice.Value:null,useMax.Checked?maxPrice.Value:null);
             var keys=sortFields.Take(sortCount).Select((field,i)=>new OrderSort((OrderSortField)Math.Max(0,field.SelectedIndex),descending[i].Checked)).ToArray();
-            filterHint.Text=filter.Error??(OwnOnly?"Поиск по дате, времени, зоне, статусу и цене.":"Поиск по нескольким полям: слова могут находиться в разных столбцах.");
+            filterHint.Text=filter.Error??"";filterHint.Visible=filter.Error!=null;
             Guid? selected=grid.CurrentRow is {Index:>=0} previous&&previous.Index<visible.Count?visible[previous.Index].Id:null;
-            visible=OrderQuery.Apply(orders,filter,keys,OwnOnly?actor.Id:null);
-            updatingGrid=true;
-            try{grid.RowCount=visible.Count;grid.Invalidate();}
-            finally{updatingGrid=false;}
-            if(selected.HasValue)
+            var now=CentreNow();
+            var source=OwnOnly?orders.Where(x=>OrderLifecycle.IsHistory(x,now)==history):orders;
+            var next=OrderQuery.Apply(source,filter,keys,OwnOnly?actor.Id:null);
+            bool changed=!visible.SequenceEqual(next);
+            if(changed)
+            {
+                visible=next;updatingGrid=true;
+                try{if(grid.RowCount!=visible.Count)grid.RowCount=visible.Count;grid.Invalidate();}
+                finally{updatingGrid=false;}
+            }
+            if(changed&&selected.HasValue)
             {
                 int index=visible.FindIndex(x=>x.Id==selected.Value);
                 if(index>=0){grid.CurrentCell=grid.Rows[index].Cells[1];grid.Rows[index].Selected=true;}
@@ -352,6 +369,7 @@ namespace LP_PopovD_App
             summary.Text=visible.Count==0?"По заданным условиям заказов не найдено.":$"Записей: {visible.Count} · сумма: {visible.Sum(x=>x.Price):N2} ₽";
             UpdateActions();
         }
+        private static DateTime CentreNow()=>TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow,"Ekaterinburg Standard Time");
         internal static string Zones(int z)=>z==3?"Обе зоны":$"Зона {z}";
         private HockeyOrder Selected()=>grid.CurrentRow is {Index:>=0} row&&row.Index<visible.Count?visible[row.Index]:throw new InvalidOperationException("Выберите заказ.");
         // Повторно читаем заказ по неизменяемому идентификатору и текущей роли.

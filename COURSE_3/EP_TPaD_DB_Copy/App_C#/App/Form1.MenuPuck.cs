@@ -69,20 +69,68 @@ namespace LP_PopovD_App
         private float puckTime=-1;
         private int lastMenuGlowFrame=-1;
         private bool menuPuckVisible;
-        // Compose descendant HWNDs back-to-front in a single native buffer.
-        // This prevents the rink and the captions from presenting different puck frames.
-        protected override CreateParams CreateParams
+        private MenuCanvas? menuCanvas;
+        private sealed class MenuCanvas:Control
         {
-            get { var cp=base.CreateParams;cp.ExStyle|=0x02000000;return cp; }
+            private readonly Form1 owner;
+            internal MenuCanvas(Form1 owner)
+            {
+                this.owner=owner;TabStop=false;
+                SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.Opaque|ControlStyles.ResizeRedraw,true);
+                SetStyle(ControlStyles.Selectable,false);
+            }
+            protected override void OnPaintBackground(PaintEventArgs e){}
+            protected override void OnPaint(PaintEventArgs e)=>owner.PaintMenuFrame(e.Graphics,e.ClipRectangle);
+            protected override void WndProc(ref Message m)
+            {
+                // Visual-only surface. The actual controls beneath receive input.
+                if(m.Msg==0x84){m.Result=(IntPtr)(-1);return;}
+                base.WndProc(ref m);
+            }
         }
-        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-        private struct PuckDirtyRect
+        private Control[] MenuControls()=>new Control[]{rentButton,profileButton,informationButton,scheduleButton,myOrdersButton,backButton};
+        private void InitializeMenuCanvas()
         {
-            internal int Left,Top,Right,Bottom;
+            menuCanvas=new MenuCanvas(this){Visible=false,Bounds=ClientRectangle,Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right};
+            Controls.Add(menuCanvas);
+            Invalidated+=(_,e)=>{if(menuCanvas is {Visible:true})menuCanvas.Invalidate(e.InvalidRect);};
+            foreach(Control button in MenuControls())
+            {
+                void Attach(Control c)
+                {
+                    c.Invalidated+=(_,_)=>{if(menuCanvas is {Visible:true})menuCanvas.Invalidate(button.Bounds);};
+                    c.VisibleChanged+=(_,_)=>{if(menuCanvas is {Visible:true})menuCanvas.Invalidate(button.Bounds);};
+                    foreach(Control child in c.Controls)Attach(child);
+                }
+                Attach(button);
+            }
         }
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        [return:System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
-        private static extern bool RedrawWindow(IntPtr hwnd,ref PuckDirtyRect rect,IntPtr region,uint flags);
+        private void PaintMenuFrame(Graphics g,Rectangle clip)
+        {
+            PaintScene(g,ClientRectangle);
+            foreach(var button in MenuControls())
+            {
+                if(button is RinkMenuButton rink)rink.PaintCrackedIce(g);
+                else if(button is CapsuleButton capsule)capsule.PaintCrackedIce(g);
+            }
+            DrawMenuPuck(g);
+            // All artwork and text share this one double-buffered paint.
+            foreach(Control button in Controls.Cast<Control>().Reverse())
+            {
+                if(!button.Visible||!button.Bounds.IntersectsWith(clip)||!MenuControls().Contains(button))continue;
+                var state=g.Save();
+                try
+                {
+                    g.TranslateTransform(button.Left,button.Top);
+                    if(button.Region!=null)g.SetClip(button.Region,CombineMode.Intersect);
+                    else g.SetClip(button.ClientRectangle,CombineMode.Intersect);
+                    if(button is ProfileMenuButton profile)profile.DrawSnapshot(g);
+                    else if(button is RinkMenuButton rink)rink.DrawComposed(g);
+                    else if(button is CapsuleButton capsule)capsule.DrawComposed(g);
+                }
+                finally{g.Restore(state);}
+            }
+        }
         private Rectangle PuckPixels(PointF point)
         {
             RectangleF canvas=RinkDrawing.GetCanvasBounds(ClientSize);
@@ -123,6 +171,11 @@ namespace LP_PopovD_App
         private void ShowMenuPuck(bool show)
         {
             menuPuckVisible=show;
+            if(menuCanvas!=null)
+            {
+                menuCanvas.Bounds=ClientRectangle;menuCanvas.Visible=show;
+                if(show){menuCanvas.BringToFront();menuCanvas.Invalidate();}
+            }
             if(!show){previousPuckCursor=null;puckTime=-1;}
         }
         private void AdvanceMenuPuck(float seconds)
@@ -143,12 +196,7 @@ namespace LP_PopovD_App
             // Composite the entire sprite in the parent's double-buffered paint.
             // Repaint old and new extents together, with no moving child HWND.
             Rectangle dirty=Rectangle.Union(previousBounds,PuckPixels(menuPuck));
-            if(!IsHandleCreated)return;
-            var rect=new PuckDirtyRect{Left=dirty.Left,Top=dirty.Top,Right=dirty.Right,Bottom=dirty.Bottom};
-            // RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_NOERASE.
-            // One synchronous paint transaction, no separate child invalidations.
-            if(!RedrawWindow(Handle,ref rect,IntPtr.Zero,0x0001|0x0080|0x0100|0x0020))
-                Invalidate(dirty,true);
+            if(menuCanvas is {Visible:true})menuCanvas.Invalidate(dirty);
         }
     }
 }

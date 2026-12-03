@@ -87,6 +87,11 @@ namespace LP_PopovD_App
             // Лёд и надпись рисуются вместе в OnPaint, в том числе при наведении.
         }
 
+        internal void DrawComposed(Graphics graphics)
+        {
+            using var paint=new PaintEventArgs(graphics,ClientRectangle);
+            OnPaint(paint);
+        }
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;

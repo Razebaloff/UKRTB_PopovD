@@ -32,10 +32,10 @@ namespace LP_PopovD_App
         }
         private AppScreen ordersReturnScreen=AppScreen.Menu;
         private bool EmbeddedBusy=>embeddedSection is PasswordChangePanel {IsBusy:true} or OrdersPanel {IsBusy:true};
-        private static bool IsEmbeddedScreen(AppScreen target)=>target is AppScreen.PasswordChange or AppScreen.VerifyContact or AppScreen.Orders;
+        private static bool IsEmbeddedScreen(AppScreen target)=>target is AppScreen.PasswordChange or AppScreen.VerifyContact or AppScreen.Orders or AppScreen.OrderHistory;
         private void LayoutEmbeddedSection()
         {
-            if(embeddedSection!=null)embeddedSection.Bounds=screen==AppScreen.Orders?ClientRectangle:ToPixels(new RectangleF(260,188,1080,505));
+            if(embeddedSection!=null)embeddedSection.Bounds=screen is AppScreen.Orders or AppScreen.OrderHistory?ClientRectangle:ToPixels(new RectangleF(260,188,1080,505));
         }
         private void ClearEmbeddedSection()
         {
@@ -52,14 +52,17 @@ namespace LP_PopovD_App
         {
             string login=authenticatedLogin??throw new InvalidOperationException("Войдите в систему.");
             long id=authenticatedAccountId??throw new InvalidOperationException("Войдите в систему.");
-            if(target==AppScreen.Orders)
+            if(target is AppScreen.Orders or AppScreen.OrderHistory)
             {
                 bool own=IsOrdinaryUser;
                 var snapshot=await Task.Run(()=>new HockeyRepository().OrderSnapshot(login,own));
                 if(snapshot.Actor.Id!=id||snapshot.Actor.Role!=authenticatedRole)
                     throw new InvalidOperationException("Данные доступа изменились. Войдите заново.");
-                var panel=new OrdersPanel(login,own,selectedOrder,snapshot);
-                panel.SetReturnAction(()=>_ = NavigateAsync(ordersReturnScreen,Center(panel)));
+                bool history=target==AppScreen.OrderHistory;
+                if(history&&!own)throw new InvalidOperationException("История доступна владельцу заказов.");
+                var panel=new OrdersPanel(login,own,selectedOrder,snapshot,history);
+                panel.SetReturnAction(()=>_ = NavigateAsync(history?AppScreen.Orders:ordersReturnScreen,Center(panel)));
+                panel.SetHistoryAction(()=>_ = NavigateAsync(AppScreen.OrderHistory,Center(panel)));
                 // OrdersPanel owns its complete filter styling.
                 panel.AccessRevoked+=()=>_ = ReturnAfterRevocationAsync();
                 return panel;

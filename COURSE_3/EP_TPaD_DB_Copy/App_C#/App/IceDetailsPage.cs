@@ -78,21 +78,23 @@ namespace LP_PopovD_App
             card.Controls.Add(label,0,0);card.Controls.Add(body,0,1);
             if(kind.HasValue)
             {
-                var preview=new RentalRulePreview(kind.Value){Dock=DockStyle.Top,Margin=new Padding(0,12,0,0),Visible=false};
+                // Reserve the preview's height once; hover never changes the
+                // position of the next rule or the scroll offset.
+                var preview=new RentalRulePreview(kind.Value){Dock=DockStyle.Top,Margin=new Padding(0,12,0,0)};
                 card.RowCount=3;card.RowStyles.Add(new RowStyle(SizeType.AutoSize));card.Controls.Add(preview,0,2);
-                void Enter(object? sender,EventArgs e){if(!card.IsDisposed){preview.Visible=true;preview.Start();}}
+                void Enter(object? sender,EventArgs e){if(!card.IsDisposed)preview.Start();}
                 void Leave(object? sender,EventArgs e)
                 {
                     if(card.IsDisposed||!card.IsHandleCreated)return;
                     card.BeginInvoke(new Action(()=>
                     {
                         if(card.IsDisposed||!card.Visible)return;
-                        if(!card.RectangleToScreen(card.ClientRectangle).Contains(Cursor.Position))
-                        {preview.Stop();preview.Visible=false;}
+                        if(!card.RectangleToScreen(card.ClientRectangle).Contains(Cursor.Position))preview.Stop();
                     }));
                 }
                 foreach(Control c in new Control[]{card,label,body,preview}){c.MouseEnter+=Enter;c.MouseLeave+=Leave;}
                 card.VisibleChanged+=(_,_)=>{if(!card.Visible)preview.Stop();};
+
             }
             card.SizeChanged+=(_,_)=>
             {

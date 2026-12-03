@@ -13,7 +13,7 @@ internal static class WinFormsChecks
         Application.SetCompatibleTextRenderingDefault(false);
         if(commandLine.Contains("--profile-only",StringComparer.Ordinal))
         {
-            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime()+EmbeddedSectionChecks()+RentalDetailsChecks()+MenuPhysicsChecks()+DetailsViewportChecks()+CancellationAndSortingChecks();
+            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime()+EmbeddedSectionChecks()+RentalDetailsChecks()+MenuPhysicsChecks()+DetailsViewportChecks()+CancellationAndSortingChecks()+OrderLifecycleChecks();
             Console.WriteLine($"Passed: {count} profile and account UI checks.");
             return 0;
         }
@@ -272,6 +272,17 @@ internal static class WinFormsChecks
         for(int i=0;i<120;i++)MenuPuckPhysics.Step(ref p,ref v,1f/60,null,null);
         if(!MenuPuckPhysics.Inside(p))throw new InvalidOperationException("Corner collision failed.");
         return 3;
+    }
+
+    private static int OrderLifecycleChecks()
+    {
+        var now=new DateTime(2026,12,3,8,30,0);
+        var order=new HockeyOrder(Guid.NewGuid(),now.Date,0,1,"Тестов Иван","Подтверждён",100m,"test",1);
+        if(OrderLifecycle.IsHistory(order,now)||!OrderLifecycle.IsHistory(order,now.AddMinutes(30))||
+           OrderLifecycle.IsHistory(order with{Date=now.Date.AddDays(1)},now)||
+           !OrderLifecycle.IsHistory(order with{Status="Отменён",Date=now.Date.AddDays(1)},now))
+            throw new InvalidOperationException("Current/history partition incorrect.");
+        return 4;
     }
 
     private static int CancellationAndSortingChecks()

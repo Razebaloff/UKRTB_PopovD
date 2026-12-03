@@ -71,6 +71,7 @@ namespace LP_PopovD_App
             AppScreen.SwitchAccount => switchReturnScreen,
             AppScreen.PasswordChange or AppScreen.VerifyContact => AppScreen.Account,
             AppScreen.Orders => ordersReturnScreen,
+            AppScreen.OrderHistory => AppScreen.Orders,
             AppScreen.Schedule => scheduleReturnScreen,
             _ => AppScreen.Entry
         };
@@ -120,6 +121,7 @@ namespace LP_PopovD_App
                 Controls.Add(control);
             }
             InitializeProfileSections();
+            InitializeMenuCanvas();
 
             sessionWatch.Tick+=async (_,_)=>await CheckSessionOnTimerAsync();
             foreach (Control control in Controls)
@@ -557,6 +559,7 @@ namespace LP_PopovD_App
             if (IsDisposed || Disposing || !shown || !Visible || WindowState == FormWindowState.Minimized || Busy) return;
             if (screen == AppScreen.Schedule) { scheduleBoard.RefreshTime(); return; }
             if (screen == AppScreen.Menu) AdvanceMenuPuck(seconds);
+            if(screen==AppScreen.Orders||screen==AppScreen.OrderHistory)return;
             int glowFrame = (int)(seconds * 30);
             if (titleGlow != null && glowFrame != lastMenuGlowFrame) { lastMenuGlowFrame = glowFrame; Invalidate(titleGlow.Bounds, invalidateChildren: false); }
         }
@@ -759,7 +762,7 @@ namespace LP_PopovD_App
                 (screen == AppScreen.Registration && accounts.RegistrationCodeRequested);
             rememberCheck.Visible = screen == AppScreen.Login;
             loginSavedAccountsButton.Visible=screen==AppScreen.Login&&!loginFlow.CodeRequested&&deviceSessions.Accounts.Count>0;
-            backButton.Visible = !entry && screen!=AppScreen.Orders;
+            backButton.Visible = !entry && screen is not (AppScreen.Orders or AppScreen.OrderHistory);
             ShowProfileSections();
             if(embeddedSection!=null)embeddedSection.Visible=IsEmbeddedScreen(screen);
             backButton.BringToFront();
@@ -909,7 +912,7 @@ namespace LP_PopovD_App
             // на снимке перехода/экспорта, хотя в реальном UI он выше.
             foreach (Control control in Controls.Cast<Control>().Reverse())
             {
-                if (control==navigationCover||!control.Visible || control.Width < 1 || control.Height < 1 ||
+                if (control==menuCanvas||control==navigationCover||!control.Visible || control.Width < 1 || control.Height < 1 ||
                     !ClientRectangle.IntersectsWith(control.Bounds)) continue;
                 using Bitmap tile = new(control.Width, control.Height, PixelFormat.Format32bppPArgb);
                 tile.SetResolution(96, 96);
@@ -997,7 +1000,7 @@ namespace LP_PopovD_App
             preparingAction = true;
             Bitmap? before = suppliedBefore;
             UserControl? pendingEmbedded=null;
-            bool quick=screen==AppScreen.Menu||target==AppScreen.Orders||screen==AppScreen.Orders;
+            bool quick=screen==AppScreen.Menu||target is AppScreen.Orders or AppScreen.OrderHistory||screen is AppScreen.Orders or AppScreen.OrderHistory;
             try
             {
                 Bitmap? next = await cache.GetAsync(new(target));
@@ -1053,7 +1056,7 @@ namespace LP_PopovD_App
                 before ??= CaptureScreen();
                 InstallNavigationCover(before);
                 HideScreenControls();
-                if(target==AppScreen.Orders)ordersReturnScreen=screen==AppScreen.Schedule?AppScreen.Schedule:AppScreen.Menu;
+                if(target==AppScreen.Orders&&screen!=AppScreen.OrderHistory)ordersReturnScreen=screen==AppScreen.Schedule?AppScreen.Schedule:AppScreen.Menu;
                 ClearEmbeddedSection();
                 if(pendingEmbedded!=null)
                 {

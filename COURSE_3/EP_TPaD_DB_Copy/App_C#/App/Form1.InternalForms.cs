@@ -6,24 +6,29 @@ namespace LP_PopovD_App
         private Panel? internalFormHost;
         internal async Task<bool> ConfirmInternalAsync(string message)
         {
-            using var page = new Form { BackColor = Color.FromArgb(12,34,57), ForeColor = Color.White };
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(30), ColumnCount = 2, RowCount = 3 };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent,20));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent,60));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent,20));
-            var title = new Label { Text="ПОДТВЕРЖДЕНИЕ", Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleCenter,
-                Font=new Font(RinkTypography.FamilyName,18,FontStyle.Bold) };
-            var body = new Label { Text=message, Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleCenter,
-                Font=new Font(RinkTypography.FamilyName,12) };
-            layout.Controls.Add(title,0,0);layout.SetColumnSpan(title,2);
-            layout.Controls.Add(body,0,1);layout.SetColumnSpan(body,2);
-            var no = new CapsuleButton { Text="ОТМЕНА", Dock=DockStyle.Fill, Margin=new Padding(8) };
-            var yes = new CapsuleButton { Text="ПОДТВЕРДИТЬ", Primary=true, Dock=DockStyle.Fill, Margin=new Padding(8) };
+            using var page=new Form{BackColor=IceDetailsPage.Background,ForeColor=IceDetailsPage.Ink,AutoScaleMode=AutoScaleMode.None};
+            using var headerFont=new Font("Segoe UI",24,FontStyle.Bold,GraphicsUnit.Pixel);
+            using var bodyFont=new Font("Segoe UI",21,GraphicsUnit.Pixel);
+            var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(24),ColumnCount=1,RowCount=4};
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,12));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,56));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,88));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,76));
+            var title=new Label{Text="ПОДТВЕРЖДЕНИЕ",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Font=headerFont};
+            var body=new Label{Text=message,AutoSize=true,TextAlign=ContentAlignment.MiddleCenter,Font=bodyFont,MaximumSize=new Size(650,0),Margin=new Padding(16)};
+            var scroll=new Panel{Dock=DockStyle.Fill,AutoScroll=true};
+            body.Dock=DockStyle.Top;scroll.Controls.Add(body);
+            scroll.SizeChanged+=(_,_)=>body.MaximumSize=new Size(Math.Max(180,Math.Min(650,scroll.ClientSize.Width-28)),0);
+            var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.LeftToRight,WrapContents=false,Padding=new Padding(0,8,0,0)};
+            var no=new CapsuleButton{Text="ОТМЕНА",Size=new Size(200,52),Margin=new Padding(8)};
+            var yes=new CapsuleButton{Text="ПОДТВЕРДИТЬ",Primary=true,Size=new Size(220,52),Margin=new Padding(8)};
+            no.SetScale(1.05f);yes.SetScale(1.05f);
+            buttons.SizeChanged+=(_,_)=>{int total=Math.Min(452,buttons.ClientSize.Width);buttons.Padding=new Padding(Math.Max(0,(buttons.Width-total)/2),8,0,0);no.Width=Math.Max(90,(total-32)/2);yes.Width=no.Width;};
             no.Click+=(_,_)=>{page.DialogResult=DialogResult.Cancel;page.Close();};
             yes.Click+=(_,_)=>{page.DialogResult=DialogResult.OK;page.Close();};
-            layout.Controls.Add(no,0,2);layout.Controls.Add(yes,1,2);
+            buttons.Controls.Add(no);buttons.Controls.Add(yes);
+            layout.Controls.Add(title,0,1);layout.Controls.Add(scroll,0,2);layout.Controls.Add(buttons,0,3);
             page.Controls.Add(layout);page.CancelButton=no;page.AcceptButton=no;
             return await ShowInternalFormAsync(page)==DialogResult.OK;
         }

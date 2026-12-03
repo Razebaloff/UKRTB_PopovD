@@ -115,6 +115,11 @@ namespace LP_PopovD_App
             if (Parent is Form1 form) form.PaintScene(e.Graphics, Bounds);
             else e.Graphics.Clear(Parent?.BackColor ?? Color.FromArgb(137, 177, 202));
         }
+        internal void DrawComposed(Graphics graphics)
+        {
+            using var paint=new PaintEventArgs(graphics,ClientRectangle);
+            OnPaint(paint);
+        }
         protected override void OnPaint(PaintEventArgs e)
         {
             OnPaintBackground(e);
