@@ -4,6 +4,29 @@ namespace LP_PopovD_App
     {
         private Form? activeInternalForm;
         private Panel? internalFormHost;
+        internal async Task<bool> ConfirmInternalAsync(string message)
+        {
+            using var page = new Form { BackColor = Color.FromArgb(12,34,57), ForeColor = Color.White };
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(30), ColumnCount = 2, RowCount = 3 };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,20));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,60));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,20));
+            var title = new Label { Text="ПОДТВЕРЖДЕНИЕ", Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleCenter,
+                Font=new Font(RinkTypography.FamilyName,18,FontStyle.Bold) };
+            var body = new Label { Text=message, Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleCenter,
+                Font=new Font(RinkTypography.FamilyName,12) };
+            layout.Controls.Add(title,0,0);layout.SetColumnSpan(title,2);
+            layout.Controls.Add(body,0,1);layout.SetColumnSpan(body,2);
+            var no = new CapsuleButton { Text="ОТМЕНА", Dock=DockStyle.Fill, Margin=new Padding(8) };
+            var yes = new CapsuleButton { Text="ПОДТВЕРДИТЬ", Primary=true, Dock=DockStyle.Fill, Margin=new Padding(8) };
+            no.Click+=(_,_)=>{page.DialogResult=DialogResult.Cancel;page.Close();};
+            yes.Click+=(_,_)=>{page.DialogResult=DialogResult.OK;page.Close();};
+            layout.Controls.Add(no,0,2);layout.Controls.Add(yes,1,2);
+            page.Controls.Add(layout);page.CancelButton=no;page.AcceptButton=no;
+            return await ShowInternalFormAsync(page)==DialogResult.OK;
+        }
         internal async Task<DialogResult> ShowInternalFormAsync(Form content)
         {
             if (IsDisposed || Disposing || activeInternalForm != null) return DialogResult.Cancel;
@@ -25,11 +48,14 @@ namespace LP_PopovD_App
             activeInternalForm = content;
             internalFormHost = host;
             var previousAccept = AcceptButton;
+            var previousFocus = ActiveControl;
+            var previousEnabled = Controls.Cast<Control>().Select(control => (Control: control, Enabled: control.Enabled)).ToArray();
             try
             {
                 layout.Controls.Add(content, 1, 1);
                 host.Controls.Add(layout);
                 Controls.Add(host);
+                foreach (var item in previousEnabled) item.Control.Enabled = false;
                 host.BringToFront();
                 AcceptButton = null;
                 content.Show();
@@ -43,6 +69,8 @@ namespace LP_PopovD_App
                 if (!IsDisposed && !Disposing)
                 {
                     Controls.Remove(host);
+                    foreach (var item in previousEnabled) if(!item.Control.IsDisposed) item.Control.Enabled = item.Enabled;
+                    if (previousFocus is {IsDisposed:false, Visible:true, Enabled:true}) previousFocus.Focus();
                     if (previousAccept is Control control && !control.IsDisposed) AcceptButton = previousAccept;
                     Invalidate();
                 }

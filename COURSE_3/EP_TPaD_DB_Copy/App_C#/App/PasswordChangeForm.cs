@@ -18,7 +18,7 @@ namespace LP_PopovD_App
         private readonly TextBox password=new(){UseSystemPasswordChar=true,MaxLength=128,Enabled=false};
         private readonly TextBox repeat=new(){UseSystemPasswordChar=true,MaxLength=128,Enabled=false};
         private readonly Label status=new(){AutoSize=false,Dock=DockStyle.Fill};
-        private readonly Button send=new(){Text="ПОЛУЧИТЬ КОД"}, confirm=new(){Text="СМЕНИТЬ ПАРОЛЬ",Enabled=false};
+        private readonly CapsuleButton send=new(){Text="ПОЛУЧИТЬ КОД",Primary=true}, confirm=new(){Text="СМЕНИТЬ ПАРОЛЬ",Primary=true,Enabled=false};
         private byte[]? secret,digest;
         private string? sentChannel,sentContact;
         private DateTimeOffset expires;

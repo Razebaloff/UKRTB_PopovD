@@ -104,13 +104,13 @@ namespace LP_PopovD_App
         private static string RoleLabel(string role)=>role switch{"administrator"=>"Администратор","manager"=>"Менеджер",_=>"Пользователь"};
         private Button Button(string title,Action act)
         {
-            var b=new Button{Text=title,AutoSize=true,Height=34,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(26,87,123),ForeColor=Color.White,Margin=new Padding(4)};
-            b.Click+=(_,_)=>{try{act();}catch(Exception e){MessageBox.Show(this,HockeyRepository.Error(e),"Операция",MessageBoxButtons.OK,MessageBoxIcon.Warning);}};
+            var b=new CapsuleButton{Text=title,AutoSize=true,MinimumSize=new Size(110,36),Primary=true,ForeColor=Color.White,Margin=new Padding(4)};
+            b.Click+=(_,_)=>{try{act();}catch(Exception e){hint.Text=HockeyRepository.Error(e);}};
             return b;
         }
         private Button AsyncButton(string title,Func<Task> act)
         {
-            var b=new Button{Text=title,AutoSize=true,Height=34,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(26,87,123),ForeColor=Color.White,Margin=new Padding(4)};
+            var b=new CapsuleButton{Text=title,AutoSize=true,MinimumSize=new Size(110,36),Primary=true,ForeColor=Color.White,Margin=new Padding(4)};
             b.Click+=async (_,_)=>await RunOperation(act);
             return b;
         }
@@ -119,7 +119,7 @@ namespace LP_PopovD_App
             if(operationBusy)return;
             operationBusy=true;top.Enabled=grid.Enabled=actions.Enabled=false;UseWaitCursor=true;
             try{await action();}
-            catch(Exception e){if(!IsDisposed&&!Disposing)MessageBox.Show(this,HockeyRepository.Error(e),"Операция",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+            catch(Exception e){if(!IsDisposed&&!Disposing)hint.Text=HockeyRepository.Error(e);}
             finally{operationBusy=false;if(!IsDisposed&&!Disposing){top.Enabled=grid.Enabled=actions.Enabled=true;UseWaitCursor=false;UpdateActions();}}
         }
         private void VerifyRole(HockeyActor current)
@@ -232,10 +232,10 @@ namespace LP_PopovD_App
             var x=await RefreshSelected();
             if((OwnOnly&&(x.Owner!=actor.Id || action!="cancel")) || (initialRole=="manager"&&action is not ("confirm" or "cancel")) || (initialRole=="administrator"&&action is not ("cancel" or "delete"))) throw new InvalidOperationException("Операция недоступна.");
             string verb=action switch {"delete"=>"Безвозвратно удалить отменённый заказ","cancel"=>"Отменить заказ","confirm"=>"Подтвердить заказ",_=>throw new InvalidOperationException("Операция недоступна.")};
-            if(MessageBox.Show(this,$"{verb}?\n{x.Date:dd.MM.yyyy} · {TrainingSchedule.Slots[x.Slot].Label} · {Zones(x.Zones)}\nID: {x.Id}","Подтверждение",MessageBoxButtons.YesNo,action=="delete"?MessageBoxIcon.Warning:MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            if(FindForm() is not Form1 host || !await host.ConfirmInternalAsync($"{verb}?\n{x.Date:dd.MM.yyyy} · {TrainingSchedule.Slots[x.Slot].Label} · {Zones(x.Zones)}\nID: {x.Id}"))return;
             await Task.Run(()=>db.Change(login,x.Id,action));await ReloadAsync();
             string success=action switch {"delete"=>"Заказ удалён.","cancel"=>"Заказ отменён.","confirm"=>"Заказ подтверждён.",_=>"Операция выполнена."};
-            MessageBox.Show(this,success,"Заказ",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            hint.Text=success;
         }
         private async Task Edit()
         {
@@ -255,8 +255,8 @@ namespace LP_PopovD_App
             using var errors=new ErrorProvider{ContainerControl=d,BlinkStyle=ErrorBlinkStyle.NeverBlink};
             panel.Controls.Add(new Label{Text="Арендатор (не изменяется)",AutoSize=true});panel.Controls.Add(tenant);
             if(actor.Role=="administrator"){panel.Controls.Add(new Label{Text="Цена за одну зону (₽)",AutoSize=true});panel.Controls.Add(price);}
-            var save=new Button{Text="Сохранить",AutoSize=true};
-            var cancel=new Button{Text="Отмена",AutoSize=true,DialogResult=DialogResult.Cancel};
+            var save=new CapsuleButton{Text="Сохранить",AutoSize=true,MinimumSize=new Size(140,38),Primary=true,ForeColor=Color.White};
+            var cancel=new CapsuleButton{Text="Отмена",AutoSize=true,MinimumSize=new Size(140,38),DialogResult=DialogResult.Cancel};
             panel.Controls.Add(errorLabel);
             tenant.TextChanged+=(_,_)=>{errors.SetError(tenant,"");errorLabel.Text="";};
             price.TextChanged+=(_,_)=>{
@@ -278,7 +278,7 @@ namespace LP_PopovD_App
                     if(!OrderPriceInput.TryParse(price.Text,out decimal parsed,out string parseError))
                     {
                         errorLabel.Text=parseError;errors.SetError(price,parseError);
-                        MessageBox.Show(d,parseError,"Некорректная стоимость",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                        // Ошибка уже показана рядом с полем.
                         price.Focus();return;
                     }
                     if(price.Text.Trim()!=initialPrice)newPrice=parsed;
@@ -288,20 +288,21 @@ namespace LP_PopovD_App
                     decimal? amount=newPrice;
                     saving=true;save.Enabled=cancel.Enabled=tenant.Enabled=price.Enabled=false;
                     await Task.Run(()=>db.Change(login,x.Id,"edit",null,amount));
-                    saving=false;d.DialogResult=DialogResult.OK;
+                    saving=false;d.DialogResult=DialogResult.OK;d.Close();
                 }
                 catch(Exception saveError){errorLabel.Text=HockeyRepository.Error(saveError);}
                 finally{saving=false;if(!d.IsDisposed){save.Enabled=cancel.Enabled=tenant.Enabled=price.Enabled=true;}}
             };
             var buttons=new FlowLayoutPanel{AutoSize=true};buttons.Controls.Add(save);buttons.Controls.Add(cancel);panel.Controls.Add(buttons);d.AcceptButton=save;d.CancelButton=cancel;d.Controls.Add(panel);
-            if(d.ShowDialog(this)!=DialogResult.OK)return;
+            cancel.Click+=(_,_)=>{if(!saving){d.DialogResult=DialogResult.Cancel;d.Close();}};
+            if(FindForm() is not Form1 host || await host.ShowInternalFormAsync(d)!=DialogResult.OK)return;
             await ReloadAsync();
-            MessageBox.Show(this,"Изменения заказа сохранены.","Заказ",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            hint.Text="Изменения заказа сохранены.";
         }
         private async Task Export(bool pdf)
         {
             await ReloadAsync(); // Повторная проверка роли и актуальных данных перед экспортом.
-            if(visible.Count==0){MessageBox.Show(this,"Нет заказов по выбранным фильтрам.","Отчёт",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
+            if(visible.Count==0){hint.Text="Нет заказов по выбранным фильтрам.";return;}
             string ext=pdf?"pdf":"xlsx";
             using var dialog=new SaveFileDialog{Filter=pdf?"PDF (*.pdf)|*.pdf":"Excel (*.xlsx)|*.xlsx",
                 FileName=(OwnOnly?"MyHockeyOrders":"HockeyOrders")+"."+ext,AddExtension=true,DefaultExt=ext,OverwritePrompt=true};
@@ -312,7 +313,7 @@ namespace LP_PopovD_App
             var snapshot=visible.ToArray();
             string file=dialog.FileName,title=OwnOnly?"Мои заказы":"Все заказы",user=actor.Login,role=RoleLabel(actor.Role);
             await Task.Run(()=>{if(pdf)OrderPdf.Write(file,snapshot,title,user,role);else OrderExcel.Write(file,snapshot);});
-            MessageBox.Show(this,$"Отчёт сохранён. Записей: {snapshot.Length}.",pdf?"PDF":"Excel",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            hint.Text=$"Отчёт сохранён. Записей: {snapshot.Length}.";
         }
     }
 }

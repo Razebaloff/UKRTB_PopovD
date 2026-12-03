@@ -31,8 +31,8 @@ namespace LP_PopovD_App
             Add("Фамилия",last,0);Add("Имя",first,1);Add("Отчество",middle,2);Add("Номер телефона",phone,3);
             var note=new Label{Text=required?"Для первого входа заполните фамилию и имя.":"Фамилия и имя обязательны.",Dock=DockStyle.Fill,ForeColor=Color.FromArgb(176,214,235),TextAlign=ContentAlignment.MiddleLeft};
             layout.Controls.Add(note,0,4);layout.SetColumnSpan(note,2);
-            var save=new Button{Text="Сохранить",AutoSize=true,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(26,108,153),ForeColor=ForeColor};
-            var cancel=new Button{Text=required?"Отменить вход":"Закрыть",AutoSize=true,DialogResult=DialogResult.Cancel,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(26,87,123),ForeColor=ForeColor};
+            var save=new CapsuleButton{Primary=true,MinimumSize=new Size(140,38),Text="Сохранить",AutoSize=true,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(26,108,153),ForeColor=ForeColor};
+            var cancel=new CapsuleButton{MinimumSize=new Size(140,38),Text=required?"Отменить вход":"Закрыть",AutoSize=true,DialogResult=DialogResult.Cancel,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(26,87,123),ForeColor=ForeColor};
             var actions=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};
             actions.Controls.Add(save);actions.Controls.Add(cancel);layout.Controls.Add(actions,0,5);layout.SetColumnSpan(actions,2);
             bool saving=false;
@@ -48,7 +48,7 @@ namespace LP_PopovD_App
                     saving=false;
                     if(!IsDisposed&&!Disposing){DialogResult=DialogResult.OK;Close();}
                 }
-                catch(Exception error){if(!IsDisposed&&!Disposing)MessageBox.Show(this,HockeyRepository.Error(error),"Профиль",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+                catch(Exception error){if(!IsDisposed&&!Disposing)note.Text=HockeyRepository.Error(error);}
                 finally
                 {
                     saving=false;

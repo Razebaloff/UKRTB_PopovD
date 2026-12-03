@@ -704,7 +704,7 @@ namespace LP_PopovD_App
 
         private void HideScreenControls()
         {
-            foreach (Control control in Controls) control.Visible = false;
+            foreach (Control control in Controls) if(control != internalFormHost) control.Visible = false;
             AcceptButton = null;
         }
 
@@ -745,7 +745,7 @@ namespace LP_PopovD_App
             ShowProfileSections();
             if(embeddedSection!=null)embeddedSection.Visible=IsEmbeddedScreen(screen);
             backButton.BringToFront();
-            internalFormHost?.BringToFront();
+            if(internalFormHost != null) { internalFormHost.Visible = true; internalFormHost.BringToFront(); }
             ConfigureTabNavigation();
             // Enter на кнопке вызывает именно выбранную Tab кнопку.
             // В формах авторизации Enter в TextBox выполняет Submit.
@@ -1288,6 +1288,7 @@ namespace LP_PopovD_App
                             using var profile = new UserProfileForm(actor.Login, actor.Role, required: true, initialActor: actor);
                             if (await ShowInternalFormAsync(profile) != DialogResult.OK)
                                 throw new InvalidOperationException("Для входа заполните служебный профиль. Запросите код заново.");
+                            actor = await Task.Run(()=>new HockeyRepository().Actor(verifiedLogin));
                         }
                         if(cache!=surfaces||IsDisposed||Disposing)return;
                         if(!loginFlow.TryConfirm(verifiedCode))return;

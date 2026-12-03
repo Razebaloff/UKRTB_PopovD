@@ -18,7 +18,8 @@ namespace LP_PopovD_App
                 e.Value=e.ColumnIndex switch {0=>(object)a.Id,1=>a.Login,2=>a.Role,_=>null};
             };
             var panel=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=72,Padding=new Padding(8)};
-            var refresh=new Button{Text="Обновить",AutoSize=true,ForeColor=Color.Black};
+            var refresh=new CapsuleButton{Text="Обновить",AutoSize=true,MinimumSize=new Size(140,38),Primary=true,ForeColor=Color.White};
+            var note=new Label{Text="Назначение ролей — только системным администратором.",AutoSize=true};
             bool loading=false;
             async Task ReloadAsync()
             {
@@ -32,14 +33,14 @@ namespace LP_PopovD_App
                 }
                 catch(Exception e)
                 {
-                    if(!IsDisposed&&!Disposing){rows=Array.Empty<RoleAccount>();grid.RowCount=0;MessageBox.Show(this,HockeyRepository.Error(e));}
+                    if(!IsDisposed&&!Disposing){rows=Array.Empty<RoleAccount>();grid.RowCount=0;note.Text=HockeyRepository.Error(e);}
                 }
                 finally{loading=false;if(!IsDisposed&&!Disposing)refresh.Enabled=true;}
             }
             refresh.Click+=async (_,_)=>await ReloadAsync();
             Shown+=async (_,_)=>await ReloadAsync();
-            var close=new Button{Text="Закрыть",AutoSize=true,ForeColor=Color.Black};close.Click+=(_,_)=>Close();
-            panel.Controls.Add(refresh);panel.Controls.Add(close);panel.Controls.Add(new Label{Text="Назначение ролей — только системным администратором.",AutoSize=true});
+            var close=new CapsuleButton{Text="Закрыть",AutoSize=true,MinimumSize=new Size(140,38),ForeColor=Color.Black};close.Click+=(_,_)=>Close();
+            panel.Controls.Add(refresh);panel.Controls.Add(close);panel.Controls.Add(note);
             Controls.Add(grid);Controls.Add(panel);
         }
     }

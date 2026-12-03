@@ -113,7 +113,7 @@ namespace LP_PopovD_App
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             if (Parent is Form1 form) form.PaintScene(e.Graphics, Bounds);
-            else e.Graphics.Clear(Color.FromArgb(137, 177, 202));
+            else e.Graphics.Clear(Parent?.BackColor ?? Color.FromArgb(137, 177, 202));
         }
         protected override void OnPaint(PaintEventArgs e)
         {

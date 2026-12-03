@@ -11,7 +11,7 @@ namespace LP_PopovD_App
         private readonly TextBox password=new(){UseSystemPasswordChar=true,MaxLength=128};
         private readonly TextBox code=new(){MaxLength=6,Enabled=false};
         private readonly Label info=new(){Dock=DockStyle.Fill};
-        private readonly Button next=new(){Text="ПОДТВЕРДИТЬ"};
+        private readonly CapsuleButton next=new(){Text="ПОДТВЕРДИТЬ",Primary=true};
         private byte[]? secret,digest;
         private DateTimeOffset expires;
         private int attempts;
@@ -37,7 +37,7 @@ namespace LP_PopovD_App
                 edit.Dock=DockStyle.Fill;edit.BackColor=Color.FromArgb(24,46,70);edit.ForeColor=ForeColor;layout.Controls.Add(edit,1,row);
             }
             Field("Действующий пароль",password,1);Field("Код подтверждения",code,2);
-            var cancel=new Button{Text="ОТМЕНА",DialogResult=DialogResult.Cancel};
+            var cancel=new CapsuleButton{Text="ОТМЕНА",DialogResult=DialogResult.Cancel};
             foreach(var b in new[]{cancel,next}){b.Dock=DockStyle.Fill;b.FlatStyle=FlatStyle.Flat;b.BackColor=Color.FromArgb(26,94,137);b.ForeColor=ForeColor;}
             layout.Controls.Add(cancel,0,3);layout.Controls.Add(next,1,3);Controls.Add(layout);
             cancel.Click+=(_,_)=>{if(!busy){DialogResult=DialogResult.Cancel;Close();}};
