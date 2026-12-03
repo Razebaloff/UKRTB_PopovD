@@ -19,8 +19,8 @@ BEGIN
  IF r<>'manager' OR b.status<>'Новый' OR b.booking_date+time '08:00'+b.slot*interval '70 minutes' <= now() AT TIME ZONE 'Asia/Yekaterinburg' THEN RAISE EXCEPTION 'Подтверждение недоступно'; END IF;
  next_status:='Подтверждён';
  WHEN 'cancel' THEN
- IF b.status NOT IN ('Новый','Подтверждён') OR b.booking_date+time '08:00'+b.slot*interval '70 minutes' <= now() AT TIME ZONE 'Asia/Yekaterinburg' THEN RAISE EXCEPTION 'Отмена недоступна'; END IF;
  cancelled_at:=clock_timestamp();
+ IF b.status NOT IN ('Новый','Подтверждён') OR b.booking_date+time '08:00'+b.slot*interval '70 minutes' <= cancelled_at AT TIME ZONE 'Asia/Yekaterinburg' THEN RAISE EXCEPTION 'Отмена недоступна'; END IF;
  IF r='user' AND b.booking_date+time '08:00'+b.slot*interval '70 minutes' < (cancelled_at AT TIME ZONE 'Asia/Yekaterinburg')+interval '24 hours' THEN
   SELECT coalesce(price,0) INTO amount FROM public.hockey_order_report WHERE id_booking=p_id;
  ELSE amount:=0; END IF;

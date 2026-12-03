@@ -13,7 +13,7 @@ internal static class WinFormsChecks
         Application.SetCompatibleTextRenderingDefault(false);
         if(commandLine.Contains("--profile-only",StringComparer.Ordinal))
         {
-            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime()+EmbeddedSectionChecks()+RentalDetailsChecks()+MenuPhysicsChecks()+DetailsViewportChecks();
+            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime()+EmbeddedSectionChecks()+RentalDetailsChecks()+MenuPhysicsChecks()+DetailsViewportChecks()+CancellationAndSortingChecks();
             Console.WriteLine($"Passed: {count} profile and account UI checks.");
             return 0;
         }
@@ -272,6 +272,36 @@ internal static class WinFormsChecks
         for(int i=0;i<120;i++)MenuPuckPhysics.Step(ref p,ref v,1f/60,null,null);
         if(!MenuPuckPhysics.Inside(p))throw new InvalidOperationException("Corner collision failed.");
         return 3;
+    }
+
+    private static int CancellationAndSortingChecks()
+    {
+        var now=new DateTime(2026,12,3,12,0,0);
+        if(CancellationPolicy.Estimate(1234.56m,now.AddHours(24),now)!=0||
+           CancellationPolicy.Estimate(1234.56m,now.AddHours(24).AddSeconds(-1),now)!=246.91m||
+           CancellationPolicy.Estimate(1234.56m,now.AddHours(25),now)!=0||
+           CancellationPolicy.Estimate(1234.56m,now,now)!=0)
+            throw new InvalidOperationException("Cancellation boundary or rounding incorrect.");
+        var actor=new HockeyActor(1,"test","user","Тестов","Иван","","test@example.invalid");
+        var order=new HockeyOrder(Guid.NewGuid(),DateTime.Today.AddDays(1),0,1,"Тестов Иван","Новый",19999999999.98m,"test",1);
+        using var host=new Form{ClientSize=new Size(1100,650),ShowInTaskbar=false};
+        using var panel=new OrdersPanel("test",true,initialSnapshot:(actor,new[]{order})){Dock=DockStyle.Fill};
+        host.Controls.Add(panel);host.Show();Application.DoEvents();
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        var grid=(DataGridView)typeof(OrdersPanel).GetField("grid",flags)!.GetValue(panel)!;
+        if(grid.Columns[6].Width<TextRenderer.MeasureText(order.Price.ToString("N2"),grid.Font).Width+14)
+            throw new InvalidOperationException("Price column clips value.");
+        var field=(int)typeof(OrdersPanel).GetField("sortCount",flags)!.GetValue(panel)!;
+        if(field!=1)throw new InvalidOperationException("Sorting must start with one criterion.");
+        var add=Descendants(panel).OfType<Button>().Single(x=>x.Text=="Добавить сортировку");
+        add.PerformClick();Application.DoEvents();
+        if((int)typeof(OrdersPanel).GetField("sortCount",flags)!.GetValue(panel)! !=2)
+            throw new InvalidOperationException("Add sorting failed.");
+        var remove=Descendants(panel).OfType<Button>().Single(x=>x.Text=="Убрать сортировку");
+        remove.PerformClick();
+        if((int)typeof(OrdersPanel).GetField("sortCount",flags)!.GetValue(panel)! !=1)
+            throw new InvalidOperationException("Remove sorting failed.");
+        host.Close();return 5;
     }
 
     private static int EmbeddedSectionChecks()
