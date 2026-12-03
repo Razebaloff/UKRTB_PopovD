@@ -97,10 +97,11 @@ ORDER BY c.relname, con.conname;
 -- Если запрещённый оператор неожиданно успешен, искусственная ошибка откатит его.
 BEGIN;
 SET LOCAL search_path TO lab04_popov, pg_catalog;
+DROP TABLE IF EXISTS pg_temp.lw4_results;
 CREATE TEMP TABLE lw4_results (
     test_no integer, action text, expected text, actual text,
     constraint_name text, message text, passed boolean
-) ON COMMIT DROP;
+) ON COMMIT PRESERVE ROWS;
 
 INSERT INTO lw4_results
 SELECT 1, 'Корректные родительские и дочерние записи', '2 строки в каждой таблице; DEFAULT создано',
@@ -166,3 +167,5 @@ UNION ALL SELECT 'employee', count(*) FROM lab04_popov.employee
 UNION ALL SELECT 'conversation_room', count(*) FROM lab04_popov.conversation_room
 UNION ALL SELECT 'booking', count(*) FROM lab04_popov.booking;
 SELECT * FROM lab04_popov.booking ORDER BY id_booking;
+-- Таблица результатов сохраняется до завершения текущего сеанса.
+SELECT * FROM pg_temp.lw4_results ORDER BY test_no;
