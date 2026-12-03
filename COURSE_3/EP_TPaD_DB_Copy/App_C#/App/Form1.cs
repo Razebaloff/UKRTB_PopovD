@@ -710,6 +710,7 @@ namespace LP_PopovD_App
 
         private void ShowScreenControls(bool forCapture = false)
         {
+            if(internalFormHost != null) { internalFormHost.Visible = true; internalFormHost.BringToFront(); return; }
             if (!forCapture && (loading || stickAnimation.Active || transitionFrom != null || loginSuccess != null || verificationReveal != null))
             { HideScreenControls(); return; }
             bool entry = screen == AppScreen.Entry, menu = screen == AppScreen.Menu;
@@ -745,7 +746,6 @@ namespace LP_PopovD_App
             ShowProfileSections();
             if(embeddedSection!=null)embeddedSection.Visible=IsEmbeddedScreen(screen);
             backButton.BringToFront();
-            if(internalFormHost != null) { internalFormHost.Visible = true; internalFormHost.BringToFront(); }
             ConfigureTabNavigation();
             // Enter на кнопке вызывает именно выбранную Tab кнопку.
             // В формах авторизации Enter в TextBox выполняет Submit.

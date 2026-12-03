@@ -28,13 +28,13 @@ namespace LP_PopovD_App
                 Text = $"{date:dd.MM.yyyy}  ·  {slot.Label}  ·  60 минут\n{zoneText}\nАрендатор: {tenant}\n" +
                     (quote.HasValue ? $"Стоимость: {quote.Value:N2} ₽ (учебный тариф, без оплаты)" : "Заказ будет сохранён в базе данных; без оплаты.") }, 0, 1);
             var list = new ListView { Dock = DockStyle.Fill, View = View.Details, HeaderStyle = ColumnHeaderStyle.Nonclickable,
-                FullRowSelect = true, MultiSelect = false, BackColor = Color.FromArgb(17, 47, 72), ForeColor = ForeColor,
+                FullRowSelect = true, MultiSelect = false, ShowItemToolTips = true, BackColor = Color.FromArgb(17, 47, 72), ForeColor = ForeColor,
                 BorderStyle = BorderStyle.None, AccessibleName = "Общий инвентарь тренировочного центра" };
             list.Columns.Add("Инвентарь центра");
             list.Columns.Add("Характеристики");
             list.Columns.Add("Кол-во");
             foreach (var row in RentalInventory.Items)
-                list.Items.Add(new ListViewItem(new[] { row.Name, row.Description, row.Count.ToString() }));
+                list.Items.Add(new ListViewItem(new[] { row.Name, row.Description, row.Count.ToString() }) { ToolTipText = row.Description });
             void ResizeColumns()
             {
                 int width = Math.Max(0, list.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4);

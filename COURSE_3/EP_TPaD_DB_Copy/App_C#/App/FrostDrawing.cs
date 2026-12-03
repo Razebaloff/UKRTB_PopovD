@@ -33,13 +33,13 @@ namespace LP_PopovD_App
         private static void TickAll()
         {
             // На UI-потоке без дополнительных задач и ThreadPool.
+            float seconds = Seconds;
+            int frame = (int)(seconds * 60);
             foreach (FrostHoverAnimation item in active)
             {
                 item.UpdateAmount();
                 // Отдельные микрокристаллы изменяются независимо.
-                // Ограничение фонового эффекта ~45 кадрами/с снижает
-                // стоимость перерисовок. Hover остаётся на 16 мс.
-                int frame = (int)(Seconds * 45);
+                // Общая временная шкала 60 Гц; скрытые контролы не участвуют.
                 bool hovering = item.transition.IsRunning;
                 if (hovering || item.lastAmbientFrame != frame)
                 {
@@ -47,11 +47,11 @@ namespace LP_PopovD_App
                     item.invalidate();
                 }
             }
-            int effectFrame = (int)(Seconds * 60);
+            int effectFrame = frame;
             if (effectFrame != lastEffectFrame)
             {
                 lastEffectFrame = effectFrame;
-                Frame?.Invoke(Seconds);
+                Frame?.Invoke(seconds);
             }
         }
 

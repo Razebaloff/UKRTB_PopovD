@@ -13,7 +13,7 @@ internal static class WinFormsChecks
         Application.SetCompatibleTextRenderingDefault(false);
         if(commandLine.Contains("--profile-only",StringComparer.Ordinal))
         {
-            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime()+EmbeddedSectionChecks();
+            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime()+EmbeddedSectionChecks()+RentalDetailsChecks();
             Console.WriteLine($"Passed: {count} profile and account UI checks.");
             return 0;
         }
@@ -76,6 +76,7 @@ internal static class WinFormsChecks
             checks += ButtonDpiChecks.Run();
             checks += VerificationRevealChecks.Run();
             checks += VisualFeedbackChecks.Run();
+            checks += RentalDetailsChecks();
             checks += ProfileDialogs();
             checks += ProfileEditState();
             checks += DeviceSessionPersistence();
@@ -185,6 +186,24 @@ internal static class WinFormsChecks
         if(back.Top-reach<=panel.Bottom || back.Top-reach<=save.Bottom || back.Bottom+reach>800)
             throw new InvalidOperationException("Profile back cracks overlap contents or canvas edge.");
         return 15;
+    }
+
+    private static int RentalDetailsChecks()
+    {
+        var stock=RentalInventory.Items;
+        if(stock.Count!=11||stock.Sum(x=>x.Count)!=570||stock.Take(3).Any(x=>x.Count!=50)||
+            stock.Skip(3).Take(2).Any(x=>x.Count!=100)||stock.Skip(5).Take(4).Any(x=>x.Count!=50)||stock.Skip(9).Any(x=>x.Count!=10))
+            throw new InvalidOperationException("Rental inventory quantities are incorrect.");
+        foreach(int zone in new[]{1,2,3})
+        {
+            using var dialog=new TrainingBookingDialog(DateTime.Today.AddDays(1),TrainingSchedule.Slots[0],zone,"Тест",100m);
+            var labels=Descendants(dialog).OfType<Label>().Select(l=>l.Text).ToArray();
+            bool first=labels.Any(x=>x.Contains("4 × 6 м")),second=labels.Any(x=>x.Contains("4 × 10 м"));
+            if(first!=((zone&1)!=0)||second!=((zone&2)!=0))throw new InvalidOperationException("Incorrect rental zone dimensions.");
+            if(Descendants(dialog).OfType<ListView>().Single().Items.Count!=11||!Descendants(dialog).OfType<Button>().Any(b=>b.Text=="ПОДТВЕРДИТЬ БРОНЬ"))
+                throw new InvalidOperationException("Rental confirmation or inventory is missing.");
+        }
+        return 4;
     }
 
     private static int EmbeddedSectionChecks()

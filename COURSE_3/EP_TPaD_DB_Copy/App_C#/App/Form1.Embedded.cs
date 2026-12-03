@@ -32,6 +32,7 @@ namespace LP_PopovD_App
                 if(snapshot.Actor.Id!=id||snapshot.Actor.Role!=authenticatedRole)
                     throw new InvalidOperationException("Данные доступа изменились. Войдите заново.");
                 var panel=new OrdersPanel(login,own,selectedOrder,snapshot);
+                IceControlTheme.Apply(panel);
                 panel.AccessRevoked+=()=>_ = ReturnAfterRevocationAsync();
                 return panel;
             }
@@ -46,6 +47,7 @@ namespace LP_PopovD_App
             }
             else contacts=await deviceSessions.RecoveryContactsAsync(id);
             var passwordPanel=new PasswordChangePanel(deviceSessions,id,contacts,target==AppScreen.VerifyContact?verifyChannel:null);
+            IceControlTheme.Apply(passwordPanel);
             passwordPanel.Completed+=async logout=>
             {
                 if(IsDisposed||Disposing||authenticatedAccountId!=id)return;

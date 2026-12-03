@@ -55,9 +55,10 @@ namespace LP_PopovD_App
                 layout.Controls.Add(content, 1, 1);
                 host.Controls.Add(layout);
                 Controls.Add(host);
-                foreach (var item in previousEnabled) item.Control.Enabled = false;
+                foreach (var item in previousEnabled) { item.Control.Enabled = false; item.Control.Visible = false; }
                 host.BringToFront();
                 AcceptButton = null;
+                IceControlTheme.Apply(content);
                 content.Show();
                 content.SelectNextControl(null, true, true, true, true);
                 return await completion.Task;
@@ -70,8 +71,9 @@ namespace LP_PopovD_App
                 {
                     Controls.Remove(host);
                     foreach (var item in previousEnabled) if(!item.Control.IsDisposed) item.Control.Enabled = item.Enabled;
+                    ShowScreenControls();
                     if (previousFocus is {IsDisposed:false, Visible:true, Enabled:true}) previousFocus.Focus();
-                    if (previousAccept is Control control && !control.IsDisposed) AcceptButton = previousAccept;
+                    if (previousAccept is Control control && !control.IsDisposed && control.Visible && control.Enabled) AcceptButton = previousAccept;
                     Invalidate();
                 }
                 host.Dispose();

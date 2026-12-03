@@ -32,7 +32,7 @@ namespace LP_PopovD_App
             float y = menuPuck.Y + puckVelocity.Y * dt;
             // Свободная центральная дорожка между рядами кнопок; ворота на x=150/1450.
             const float left = 150 + MenuPuckRadius, right = 1450 - MenuPuckRadius;
-            const float top = 388, bottom = 412;
+            const float top = 357, bottom = 443;
             if (x < left || x > right) { x = Math.Clamp(x, left, right); puckVelocity.X = -puckVelocity.X; }
             if (y < top || y > bottom) { y = Math.Clamp(y, top, bottom); puckVelocity.Y = -puckVelocity.Y; }
             menuPuck = new(x, y);
@@ -69,12 +69,15 @@ namespace LP_PopovD_App
             var old = PuckPixels(menuPuck);
             var p = PuckLogical(e.Location);
             p.X = Math.Clamp(p.X, 150 + MenuPuckRadius, 1450 - MenuPuckRadius);
-            p.Y = Math.Clamp(p.Y, 388, 412);
+            p.Y = Math.Clamp(p.Y, 357, 443);
             float dx = p.X - menuPuck.X, dy = p.Y - menuPuck.Y;
             if (Math.Abs(dx) > .1f || Math.Abs(dy) > .1f)
             {
-                float sign = dx == 0 ? Math.Sign(puckVelocity.X) : Math.Sign(dx);
-                puckVelocity = new(sign * 175, Math.Clamp(dy * 5, -12, 12));
+                float length = MathF.Sqrt(dx * dx + dy * dy);
+                float vx = dx / length * 175, vy = dy / length * 175;
+                // Не оставляем шайбу навсегда в вертикальном движении.
+                if (Math.Abs(vx) < 70) vx = (vx < 0 || (vx == 0 && puckVelocity.X < 0)) ? -70 : 70;
+                puckVelocity = new(vx, Math.Clamp(vy, -95, 95));
             }
             menuPuck = p;
             Invalidate(old, false);
