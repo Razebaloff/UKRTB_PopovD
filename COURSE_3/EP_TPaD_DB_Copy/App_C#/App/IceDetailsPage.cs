@@ -74,6 +74,13 @@ namespace LP_PopovD_App
             };
             Append(card);
         }
+        internal CapsuleButton AddInlineAction(string caption,Action action)
+        {
+            var button=new CapsuleButton{Text=caption,AccessibleName=caption,Primary=true,Dock=DockStyle.Top,Height=54,Margin=new Padding(8,3,8,12)};
+            button.SetScale(1);button.Click+=(_,_)=>action();Append(button);return button;
+        }
+        internal void AddIllustration(Control illustration)
+        {illustration.Dock=DockStyle.Top;illustration.Margin=new Padding(8,6,8,12);Append(illustration);}
         internal CapsuleButton AddAction(string caption,bool primary,Action action)
         {
             var button=new CapsuleButton{Text=caption,Primary=primary,Dock=DockStyle.Fill,Margin=new Padding(8)};

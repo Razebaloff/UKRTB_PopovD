@@ -120,7 +120,7 @@ namespace LP_PopovD_App
                 Controls.Add(control);
             }
             InitializeProfileSections();
-            InitializeMenuPuck();
+
             sessionWatch.Tick+=async (_,_)=>await CheckSessionOnTimerAsync();
             foreach (Control control in Controls)
                 if (control is Button button && control!=profileButton) button.Click += HandleAnimatedButtonClick;
@@ -319,6 +319,7 @@ namespace LP_PopovD_App
                 profileButton.PaintCrackedIce(e.Graphics);
                 informationButton.PaintCrackedIce(e.Graphics);
                 scheduleButton.PaintCrackedIce(e.Graphics);
+                DrawMenuPuck(e.Graphics);
             }
             // Трещины являются частью льда под шайбами, а не содержимым
             // круглых HWND: родительская сцена рисует их за границами кнопки.
@@ -758,7 +759,7 @@ namespace LP_PopovD_App
                 (screen == AppScreen.Registration && accounts.RegistrationCodeRequested);
             rememberCheck.Visible = screen == AppScreen.Login;
             loginSavedAccountsButton.Visible=screen==AppScreen.Login&&!loginFlow.CodeRequested&&deviceSessions.Accounts.Count>0;
-            backButton.Visible = !entry;
+            backButton.Visible = !entry && screen!=AppScreen.Orders;
             ShowProfileSections();
             if(embeddedSection!=null)embeddedSection.Visible=IsEmbeddedScreen(screen);
             backButton.BringToFront();
@@ -830,7 +831,7 @@ namespace LP_PopovD_App
             {
                 // CapsuleInput — это контейнер. Остановка по Tab
                 // требуется только на его вложенном TextBox.
-                control.TabStop = control.Visible && control is not (CapsuleInput or InformationPanel)&&control!=menuPuckSprite&&control!=navigationCover;
+                control.TabStop = control.Visible && control is not (CapsuleInput or InformationPanel)&&control!=navigationCover;
             }
         }
 
@@ -902,6 +903,7 @@ namespace LP_PopovD_App
             image.SetResolution(96, 96);
             using Graphics g = Graphics.FromImage(image);
             PaintScene(g, ClientRectangle, withoutSticks);
+            if(screen==AppScreen.Menu)DrawMenuPuck(g);
             // Перечисляем дочерние HWND от заднего к переднему —
             // иначе полноэкранный ScheduleBoard затрёт «НАЗАД»
             // на снимке перехода/экспорта, хотя в реальном UI он выше.

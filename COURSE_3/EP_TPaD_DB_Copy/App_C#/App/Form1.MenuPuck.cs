@@ -68,47 +68,29 @@ namespace LP_PopovD_App
         private PointF? previousPuckCursor;
         private float puckTime=-1;
         private int lastMenuGlowFrame=-1;
-        private MenuPuckSprite? menuPuckSprite;
-        private sealed class MenuPuckSprite:Control
-        {
-            internal MenuPuckSprite()
-            {
-                SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.Opaque,true);
-                SetStyle(ControlStyles.Selectable,false);TabStop=false;
-            }
-            protected override void OnResize(EventArgs e)
-            {
-                base.OnResize(e);
-                if(Width<2||Height<2)return;
-                using var shape=new GraphicsPath();shape.AddEllipse(0,0,Width,Height);
-                var old=Region;Region=new Region(shape);old?.Dispose();
-            }
-            protected override void OnPaintBackground(PaintEventArgs e){}
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-                using var rubber=new SolidBrush(Color.FromArgb(20,25,30));
-                using var edge=new Pen(Color.FromArgb(145,162,176),1.2f);
-                g.FillEllipse(rubber,0,0,Width,Height);
-                g.DrawEllipse(edge,.7f,.7f,Math.Max(1,Width-1.4f),Math.Max(1,Height-1.4f));
-            }
-            protected override void WndProc(ref Message m)
-            {
-                // HTTRANSPARENT: the decorative puck never steals button clicks.
-                if(m.Msg==0x84){m.Result=(IntPtr)(-1);return;}
-                base.WndProc(ref m);
-            }
-        }
-        private void InitializeMenuPuck()
-        {
-            menuPuckSprite=new MenuPuckSprite{Visible=false};
-            Controls.Add(menuPuckSprite);
-        }
+        private bool menuPuckVisible;
         private Rectangle PuckPixels(PointF point)
         {
             RectangleF canvas=RinkDrawing.GetCanvasBounds(ClientSize);
             float scale=canvas.Width/RinkDrawing.Width,r=MenuPuckPhysics.Radius*scale;
-            return Rectangle.Ceiling(new RectangleF(canvas.X+point.X*scale-r,canvas.Y+point.Y*scale-r,2*r,2*r));
+            return Rectangle.Ceiling(new RectangleF(canvas.X+point.X*scale-r-3,canvas.Y+point.Y*scale-r-3,2*r+6,2*r+6));
+        }
+        private void DrawMenuPuck(Graphics g)
+        {
+            if(!menuPuckVisible)return;
+            RectangleF canvas=RinkDrawing.GetCanvasBounds(ClientSize);
+            float scale=canvas.Width/RinkDrawing.Width,r=MenuPuckPhysics.Radius*scale;
+            float x=canvas.X+menuPuck.X*scale,y=canvas.Y+menuPuck.Y*scale;
+            var state=g.Save();
+            try
+            {
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                using var rubber=new SolidBrush(Color.FromArgb(20,25,30));
+                using var edge=new Pen(Color.FromArgb(145,162,176),Math.Max(1,scale));
+                g.FillEllipse(rubber,x-r,y-r,2*r,2*r);
+                g.DrawEllipse(edge,x-r+.6f,y-r+.6f,2*r-1.2f,2*r-1.2f);
+            }
+            finally{g.Restore(state);}
         }
         private PointF PuckLogical(Point point)
         {
@@ -118,19 +100,15 @@ namespace LP_PopovD_App
         }
         private void ShowMenuPuck(bool show)
         {
-            if(menuPuckSprite==null)return;
-            if(show)
-            {
-                menuPuckSprite.Bounds=PuckPixels(menuPuck);
-                menuPuckSprite.Visible=true;menuPuckSprite.BringToFront();
-            }
-            else{menuPuckSprite.Visible=false;previousPuckCursor=null;puckTime=-1;}
+            menuPuckVisible=show;
+            if(!show){previousPuckCursor=null;puckTime=-1;}
         }
         private void AdvanceMenuPuck(float seconds)
         {
             float dt=puckTime<0?0:Math.Clamp(seconds-puckTime,0,.05f);
             puckTime=seconds;
-            if(dt<=0||menuPuckSprite is not {Visible:true})return;
+            if(dt<=0||!menuPuckVisible)return;
+            Rectangle previousBounds=PuckPixels(menuPuck);
             PointF? pointer=null;
             var mouse=PointToClient(Cursor.Position);
             if(Form.ActiveForm==this&&ClientRectangle.Contains(mouse))
@@ -140,8 +118,9 @@ namespace LP_PopovD_App
             }
             MenuPuckPhysics.Step(ref menuPuck,ref puckVelocity,dt,pointer,previousPuckCursor);
             previousPuckCursor=pointer;
-            var bounds=PuckPixels(menuPuck);
-            if(menuPuckSprite.Bounds!=bounds)menuPuckSprite.Bounds=bounds;
+            // Composite the entire sprite in the parent's double-buffered paint.
+            // Repaint old and new extents together, with no moving child HWND.
+            Invalidate(Rectangle.Union(previousBounds,PuckPixels(menuPuck)),false);
         }
     }
 }

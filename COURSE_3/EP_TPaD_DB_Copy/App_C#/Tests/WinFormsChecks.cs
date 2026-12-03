@@ -201,11 +201,27 @@ internal static class WinFormsChecks
             bool first=labels.Any(x=>x.Contains("4 × 6 м")),second=labels.Any(x=>x.Contains("4 × 10 м"));
             if(first!=((zone&1)!=0)||second!=((zone&2)!=0))throw new InvalidOperationException("Incorrect rental zone dimensions.");
             if(!Descendants(dialog).OfType<IceDetailsPage>().Single().HasScrollableContent||
+                labels.Any(x=>x.Contains("Количество указано для центра"))||
+                Descendants(dialog).OfType<Button>().Count(b=>b.Text.StartsWith("ХАРАКТЕРИСТИКИ"))!=11||
+                !Descendants(dialog).OfType<Button>().Any(b=>b.Text=="ПРАВИЛА")||
                 !stock.All(item=>labels.Any(label=>label.Contains(item.Name)&&label.Contains(item.Count+" шт.")))||
                 !Descendants(dialog).OfType<Button>().Any(b=>b.Text=="ПОДТВЕРДИТЬ БРОНЬ"))
                 throw new InvalidOperationException("Rental confirmation or inventory is missing.");
+            var rules=Descendants(dialog).OfType<Button>().Single(b=>b.Text=="ПРАВИЛА");
+            // Invoke child navigation without triggering booking confirmation.
+            typeof(TrainingBookingDialog).GetMethod("OpenRules",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,null);
+            if(!Descendants(dialog).OfType<Label>().Any(l=>l.Text.Contains("Запрещается намеренно повреждать")))
+                throw new InvalidOperationException("Rental rules missing.");
+            typeof(TrainingBookingDialog).GetMethod("CloseChild",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,null);
+            foreach(var item in stock)
+            {
+                typeof(TrainingBookingDialog).GetMethod("OpenInventory",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,new object[]{item});
+                if(!Descendants(dialog).OfType<InventoryIllustration>().Any())
+                    throw new InvalidOperationException("Inventory illustration missing.");
+                typeof(TrainingBookingDialog).GetMethod("CloseChild",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,null);
+            }
         }
-        return 4;
+        return 40;
     }
 
     private static int DetailsViewportChecks()

@@ -191,6 +191,11 @@ namespace LP_PopovD_App
             }
             finally{top.ResumeLayout(true);}
         }
+        internal void SetReturnAction(Action action)
+        {
+            actions.Controls.Add(Button("НАЗАД",action));
+            lastScale=0;ApplyLayout();
+        }
         private void ToggleFilters()
         {
             expandedFilters=!expandedFilters;

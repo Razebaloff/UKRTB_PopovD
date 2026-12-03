@@ -35,7 +35,7 @@ namespace LP_PopovD_App
         private static bool IsEmbeddedScreen(AppScreen target)=>target is AppScreen.PasswordChange or AppScreen.VerifyContact or AppScreen.Orders;
         private void LayoutEmbeddedSection()
         {
-            if(embeddedSection!=null)embeddedSection.Bounds=ToPixels(screen==AppScreen.Orders?new RectangleF(48,145,1504,555):new RectangleF(260,188,1080,505));
+            if(embeddedSection!=null)embeddedSection.Bounds=screen==AppScreen.Orders?ClientRectangle:ToPixels(new RectangleF(260,188,1080,505));
         }
         private void ClearEmbeddedSection()
         {
@@ -59,6 +59,7 @@ namespace LP_PopovD_App
                 if(snapshot.Actor.Id!=id||snapshot.Actor.Role!=authenticatedRole)
                     throw new InvalidOperationException("Данные доступа изменились. Войдите заново.");
                 var panel=new OrdersPanel(login,own,selectedOrder,snapshot);
+                panel.SetReturnAction(()=>_ = NavigateAsync(ordersReturnScreen,Center(panel)));
                 IceControlTheme.Apply(panel);
                 panel.AccessRevoked+=()=>_ = ReturnAfterRevocationAsync();
                 return panel;
