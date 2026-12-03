@@ -140,6 +140,7 @@ namespace LP_PopovD_App
             if (ambient > .015f)
                 FrostDrawing.DrawSpecks(g, ClientRectangle, frostSpecks,
                     FrostHoverAnimation.Seconds, ambient, false, protectCaption: Primary);
+            if(Parent is Form1 rink)rink.DrawPuckUnderCaption(g,Bounds);
             var labelKey = (ClientSize, Text, ForeColor.ToArgb(), Primary, fontPixels);
             if (captionLayer == null || captionKey != labelKey)
             {

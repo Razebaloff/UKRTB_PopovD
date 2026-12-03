@@ -60,7 +60,7 @@ namespace LP_PopovD_App
                     throw new InvalidOperationException("Данные доступа изменились. Войдите заново.");
                 var panel=new OrdersPanel(login,own,selectedOrder,snapshot);
                 panel.SetReturnAction(()=>_ = NavigateAsync(ordersReturnScreen,Center(panel)));
-                IceControlTheme.Apply(panel);
+                // OrdersPanel owns its complete filter styling.
                 panel.AccessRevoked+=()=>_ = ReturnAfterRevocationAsync();
                 return panel;
             }

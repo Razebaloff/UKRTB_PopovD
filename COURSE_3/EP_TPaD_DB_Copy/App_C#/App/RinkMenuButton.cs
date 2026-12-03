@@ -133,6 +133,7 @@ namespace LP_PopovD_App
             // Построение контура надписи — дорогая операция GDI+.
             // Выполняем её при изменении текста/размера/нажатия, а
             // промежуточные кадры инея используют готовый прозрачный спрайт.
+            if(Parent is Form1 rink)rink.DrawPuckUnderCaption(g,Bounds);
             var labelKey = (ClientSize, Text, ForeColor.ToArgb(), pressed);
             if (captionLayer == null || captionKey != labelKey)
             {

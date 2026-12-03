@@ -19,20 +19,30 @@ namespace LP_PopovD_App
         private readonly Font labelFont=new(RinkTypography.FamilyName,18,FontStyle.Bold,GraphicsUnit.Pixel);
         private readonly Font valueFont=new(RinkTypography.FamilyName,23,GraphicsUnit.Pixel);
         private readonly List<Label> values=new();
+        private readonly int contentLimit;
+        private bool sizing;
         internal bool HasScrollableContent=>scroll.AutoScroll&&cards.AutoSize;
-        internal IceDetailsPage(string title)
+        internal IceDetailsPage(string title,int contentLimit=1000)
         {
+            this.contentLimit=Math.Max(480,contentLimit);
             Dock=DockStyle.Fill;AutoScaleMode=AutoScaleMode.None;DoubleBuffered=true;
             BackColor=scroll.BackColor=actions.BackColor=Background;ForeColor=Ink;
             heading.Text=title;heading.Font=headingFont;heading.ForeColor=Ink;
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             scroll.Controls.Add(cards);Controls.Add(scroll);Controls.Add(actions);Controls.Add(heading);
             scroll.SizeChanged+=(_,_)=>ResizeCards();
+            SizeChanged+=(_,_)=>ResizeCards();
             // The body is intentionally scrollable on small displays; do not
             // shrink the text to make every row fit at once.
         }
         private void ResizeCards()
         {
+            if(sizing)return;
+            sizing=true;
+            int side=Math.Max(16,(scroll.ClientSize.Width-contentLimit-SystemInformation.VerticalScrollBarWidth)/2);
+            int actionSide=Math.Max(16,(Width-contentLimit)/2);
+            scroll.Padding=new Padding(side,6,side,12);
+            actions.Padding=new Padding(actionSide,7,actionSide,7);
             int width=Math.Max(120,scroll.ClientSize.Width-scroll.Padding.Horizontal-SystemInformation.VerticalScrollBarWidth);
             cards.SuspendLayout();
             try
@@ -42,7 +52,7 @@ namespace LP_PopovD_App
                 cards.MaximumSize=new Size(width,0);
                 foreach(var label in values)label.MaximumSize=new Size(Math.Max(100,width-52),0);
             }
-            finally{cards.ResumeLayout(true);}
+            finally{cards.ResumeLayout(true);sizing=false;}
         }
         private void Append(Control row)
         {
@@ -54,7 +64,9 @@ namespace LP_PopovD_App
         {
             Append(new Label{Text=text,AutoSize=true,Font=sectionFont,ForeColor=Muted,Margin=new Padding(5,18,5,6),Dock=DockStyle.Top});
         }
-        internal void AddField(string title,string value)
+        internal void AddField(string title,string value)=>AddFieldCore(title,value,null);
+        internal void AddRule(string title,string value,int kind)=>AddFieldCore(title,value,kind);
+        private void AddFieldCore(string title,string value,int? kind)
         {
             var card=new TableLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,
                 ColumnCount=1,RowCount=2,BackColor=Surface,Padding=new Padding(18,12,18,14),Margin=new Padding(0,3,0,7)};
@@ -64,6 +76,24 @@ namespace LP_PopovD_App
             var body=new Label{Text=value,AutoSize=true,Font=valueFont,ForeColor=Ink,Dock=DockStyle.Top,UseMnemonic=false,Margin=Padding.Empty};
             values.Add(label);values.Add(body);
             card.Controls.Add(label,0,0);card.Controls.Add(body,0,1);
+            if(kind.HasValue)
+            {
+                var preview=new RentalRulePreview(kind.Value){Dock=DockStyle.Top,Margin=new Padding(0,12,0,0),Visible=false};
+                card.RowCount=3;card.RowStyles.Add(new RowStyle(SizeType.AutoSize));card.Controls.Add(preview,0,2);
+                void Enter(object? sender,EventArgs e){if(!card.IsDisposed){preview.Visible=true;preview.Start();}}
+                void Leave(object? sender,EventArgs e)
+                {
+                    if(card.IsDisposed||!card.IsHandleCreated)return;
+                    card.BeginInvoke(new Action(()=>
+                    {
+                        if(card.IsDisposed||!card.Visible)return;
+                        if(!card.RectangleToScreen(card.ClientRectangle).Contains(Cursor.Position))
+                        {preview.Stop();preview.Visible=false;}
+                    }));
+                }
+                foreach(Control c in new Control[]{card,label,body,preview}){c.MouseEnter+=Enter;c.MouseLeave+=Leave;}
+                card.VisibleChanged+=(_,_)=>{if(!card.Visible)preview.Stop();};
+            }
             card.SizeChanged+=(_,_)=>
             {
                 if(card.Width<10||card.Height<10)return;

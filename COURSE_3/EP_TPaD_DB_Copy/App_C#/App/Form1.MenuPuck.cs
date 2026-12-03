@@ -92,6 +92,13 @@ namespace LP_PopovD_App
             }
             finally{g.Restore(state);}
         }
+        internal void DrawPuckUnderCaption(Graphics graphics,Rectangle bounds)
+        {
+            if(screen!=AppScreen.Menu||!menuPuckVisible||!bounds.IntersectsWith(PuckPixels(menuPuck)))return;
+            var state=graphics.Save();
+            try{graphics.TranslateTransform(-bounds.X,-bounds.Y);DrawMenuPuck(graphics);}
+            finally{graphics.Restore(state);}
+        }
         private PointF PuckLogical(Point point)
         {
             RectangleF canvas=RinkDrawing.GetCanvasBounds(ClientSize);
@@ -120,7 +127,15 @@ namespace LP_PopovD_App
             previousPuckCursor=pointer;
             // Composite the entire sprite in the parent's double-buffered paint.
             // Repaint old and new extents together, with no moving child HWND.
-            Invalidate(Rectangle.Union(previousBounds,PuckPixels(menuPuck)),false);
+            Rectangle dirty=Rectangle.Union(previousBounds,PuckPixels(menuPuck));
+            Invalidate(dirty,false);
+            foreach(Control button in new Control[]{rentButton,profileButton,informationButton,scheduleButton,myOrdersButton,backButton})
+            {
+                if(!button.Visible||!button.Bounds.IntersectsWith(dirty))continue;
+                Rectangle local=Rectangle.Intersect(dirty,button.Bounds);
+                local.Offset(-button.Left,-button.Top);
+                button.Invalidate(local,true);
+            }
         }
     }
 }

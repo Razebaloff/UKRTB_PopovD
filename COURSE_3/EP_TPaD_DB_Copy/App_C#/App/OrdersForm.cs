@@ -102,7 +102,8 @@ namespace LP_PopovD_App
             {var i=grid.Columns.Add(name,name);grid.Columns[i].SortMode=DataGridViewColumnSortMode.NotSortable;}
             grid.Columns[0].FillWeight=85;
             grid.Columns[1].FillWeight=95;grid.Columns[2].FillWeight=105;grid.Columns[3].FillWeight=85;
-            grid.Columns[4].FillWeight=145;grid.Columns[5].FillWeight=105;grid.Columns[6].FillWeight=95;
+            grid.Columns[4].FillWeight=145;grid.Columns[5].FillWeight=135;grid.Columns[6].FillWeight=95;
+            grid.Columns[5].MinimumWidth=110;
             if(OwnOnly)grid.Columns[0].Visible=false;
             viewButton=AsyncButton("Детали заказа",ViewOrder);actions.Controls.Add(viewButton);
             grid.CellDoubleClick+=async (_,e)=>{if(e.RowIndex>=0)await RunOperation(ViewOrder);};
@@ -136,34 +137,6 @@ namespace LP_PopovD_App
         }
         // A single ice-blue frame encloses each native editor; keep the
         // operating-system keyboard, date picker and numeric input behavior.
-        private sealed class IceFilterFrame:Panel
-        {
-            internal Control Editor{get;}
-            internal IceFilterFrame(Control editor)
-            {
-                Editor=editor;Margin=new Padding(3);Padding=new Padding(8,3,8,3);
-                BackColor=IceDetailsPage.Surface;DoubleBuffered=true;
-                Controls.Add(editor);
-                editor.Enter+=(_,_)=>Invalidate();editor.Leave+=(_,_)=>Invalidate();
-                editor.SizeChanged+=(_,_)=>CenterEditor();
-            }
-            internal void SetFrameSize(int width,int height)
-            {Size=new Size(width,height);CenterEditor();}
-            private void CenterEditor()
-            {
-                Editor.Bounds=new Rectangle(8,Math.Max(2,(Height-Editor.Height)/2),Math.Max(1,Width-16),Editor.Height);
-            }
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                base.OnPaint(e);
-                if(Width<4||Height<4)return;
-                e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                using var shape=JerseyDrawing.Capsule(new RectangleF(1,1,Width-2,Height-2));
-                using var fill=new SolidBrush(Color.FromArgb(22,52,77));
-                using var pen=new Pen(Editor.ContainsFocus?Color.FromArgb(139,216,255):Color.FromArgb(82,132,167),1.4f);
-                e.Graphics.FillPath(fill,shape);e.Graphics.DrawPath(pen,shape);
-            }
-        }
         private void WrapFilterFields()
         {
             top.SuspendLayout();
@@ -175,16 +148,6 @@ namespace LP_PopovD_App
                     bool flowBreak=top.GetFlowBreak(editor);
                     top.Controls.Remove(editor);
                     var frame=new IceFilterFrame(editor);
-                    if(editor is TextBox edit)edit.BorderStyle=BorderStyle.None;
-                    if(editor is NumericUpDown numeric)numeric.BorderStyle=BorderStyle.None;
-                    if(editor is ComboBox choice)choice.FlatStyle=FlatStyle.Flat;
-                    if(editor is DateTimePicker date)
-                    {
-                        date.CalendarForeColor=IceDetailsPage.Ink;
-                        date.CalendarMonthBackground=IceDetailsPage.Surface;
-                        date.CalendarTitleBackColor=Color.FromArgb(24,78,112);
-                        date.CalendarTitleForeColor=IceDetailsPage.Ink;
-                    }
                     top.Controls.Add(frame);top.Controls.SetChildIndex(frame,position);
                     top.SetFlowBreak(frame,flowBreak);
                 }
@@ -225,9 +188,9 @@ namespace LP_PopovD_App
                         if(control is CapsuleButton capsule){capsule.SetScale(scale*.9f);capsule.AutoSize=false;capsule.Width=(int)(Math.Max(135,control.Text.Length*8+32)*scale);capsule.Height=(int)(42*scale);}
                         else if(control is IceFilterFrame frame)
                         {
-                            var editor=frame.Editor;editor.Font=interfaceFont;
+                            var editor=frame.Editor;frame.Font=interfaceFont;editor.Font=interfaceFont;
                             int w=editor==search?290:editor==from||editor==to?160:editor==slotFilter?175:editor==minPrice||editor==maxPrice?142:170;
-                            frame.SetFrameSize((int)(w*scale),Math.Max(editor.Height+10,(int)(39*scale)));
+                            frame.SetFrameSize((int)(w*scale),Math.Max(36,(int)(42*scale)));
                         }
                     }
                     int row=(int)(46*scale);
@@ -245,17 +208,29 @@ namespace LP_PopovD_App
         private void PaintStatusCell(object? sender,DataGridViewCellPaintingEventArgs e)
         {
             if(e.RowIndex<0||e.ColumnIndex!=5||e.Graphics==null)return;
-            e.PaintBackground(e.ClipBounds,true);
-            string value=e.FormattedValue?.ToString()??"";
-            Color color=value switch{"Подтверждён"=>Color.FromArgb(30,112,105),"Отменён"=>Color.FromArgb(119,56,70),"Новый"=>Color.FromArgb(112,82,42),_=>Color.FromArgb(60,82,101)};
-            var r=Rectangle.Inflate(e.CellBounds,-5,-7);
-            if(r.Width>4&&r.Height>4)
+            Rectangle clip=Rectangle.Intersect(e.CellBounds,e.ClipBounds);
+            if(clip.Width<=0||clip.Height<=0){e.Handled=true;return;}
+            var state=e.Graphics.Save();
+            try
             {
-                var old=e.Graphics.SmoothingMode;e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                using var shape=JerseyDrawing.Capsule(r);using var brush=new SolidBrush(color);
-                e.Graphics.FillPath(brush,shape);e.Graphics.SmoothingMode=old;
-                TextRenderer.DrawText(e.Graphics,value,grid.Font,r,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
+                e.Graphics.SetClip(clip,System.Drawing.Drawing2D.CombineMode.Intersect);
+                e.PaintBackground(clip,true);
+                string value=e.FormattedValue?.ToString()??"";
+                Color color=value switch{"Подтверждён"=>Color.FromArgb(30,112,105),"Отменён"=>Color.FromArgb(119,56,70),"Новый"=>Color.FromArgb(112,82,42),_=>Color.FromArgb(60,82,101)};
+                var r=Rectangle.Inflate(e.CellBounds,-5,-5);
+                if(r.Width>4&&r.Height>4)
+                {
+                    e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    using var shape=JerseyDrawing.Capsule(r);using var brush=new SolidBrush(color);
+                    e.Graphics.FillPath(brush,shape);
+                    // DrawString respects the cell's graphics clipping region.
+                    using var ink=new SolidBrush(Color.White);
+                    using var format=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap};
+                    using var font=new Font(grid.Font.FontFamily,Math.Min(grid.Font.Size,Math.Max(9,r.Height-5)),GraphicsUnit.Pixel);
+                    e.Graphics.DrawString(value,font,ink,Rectangle.Inflate(r,-4,-1),format);
+                }
             }
+            finally{e.Graphics.Restore(state);}
             e.Handled=true;
         }
         protected override void Dispose(bool disposing)

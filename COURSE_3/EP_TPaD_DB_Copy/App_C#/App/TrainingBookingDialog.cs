@@ -27,9 +27,9 @@ namespace LP_PopovD_App
             page.AddField("Комплект на одну тренировочную зону","Весь указанный инвентарь предоставляется на одну тренировочную зону на протяжении всего 60-минутного сеанса.");
             foreach(var item in RentalInventory.Items)
             {
-                page.AddField(item.Name+"  ·  "+item.Count+" шт.",item.Description);
                 var captured=item;
-                page.AddInlineAction("ХАРАКТЕРИСТИКИ — "+item.Name+(item.Name.StartsWith("Шайбы")||item.Name.StartsWith("Шарики")?" · "+item.Description:""),()=>OpenInventory(captured));
+                string name=item.Name+(item.Name.StartsWith("Шайбы")||item.Name.StartsWith("Шарики")?" · "+item.Description:"");
+                page.AddInlineAction(name+"  ·  "+item.Count+" шт.  ›",()=>OpenInventory(captured));
             }
             var cancel=page.AddAction("НАЗАД",false,()=>{DialogResult=DialogResult.Cancel;Close();});
             var confirm=page.AddAction("ПОДТВЕРДИТЬ БРОНЬ",true,()=>{DialogResult=DialogResult.OK;Close();});
@@ -60,25 +60,28 @@ namespace LP_PopovD_App
         {
             var rules=new IceDetailsPage("ПРАВИЛА АРЕНДЫ");
             rules.AddSection("1. ИСПОЛЬЗОВАНИЕ ИНВЕНТАРЯ");
-            rules.AddField("Свободное использование","В течение всего сеанса аренды разрешается свободно использовать весь предоставленный спортивный инвентарь в рамках тренировочного процесса.");
-            rules.AddField("Бережное обращение","Запрещается намеренно повреждать спортивный инвентарь. Естественный износ и случайные воздействия при обычной тренировке, например удары клюшкой по шайбе или случайные удары по конусу, допускаются.");
+            rules.AddRule("Свободное использование","В течение всего сеанса аренды разрешается свободно использовать весь предоставленный спортивный инвентарь в рамках тренировочного процесса.",0);
+            rules.AddRule("Бережное обращение","Запрещается намеренно повреждать спортивный инвентарь. Естественный износ и случайные воздействия при обычной тренировке, например удары клюшкой по шайбе или случайные удары по конусу, допускаются.",1);
             rules.AddSection("2. ДОСТУПНЫЕ ПОМЕЩЕНИЯ");
-            rules.AddField("Тренировочная зона","Во время сеанса разрешается пользоваться только своей арендованной тренировочной зоной.");
-            rules.AddField("Общие помещения","Также разрешается пользоваться раздевалкой, туалетом, буфетом и залом ожидания.");
+            rules.AddRule("Тренировочная зона","Во время сеанса разрешается пользоваться только своей арендованной тренировочной зоной.",2);
+            rules.AddRule("Общие помещения","Также разрешается пользоваться раздевалкой, туалетом, буфетом и залом ожидания.",3);
+            rules.AddSection("3. ТРЕНЕРЫ И ДОПОЛНИТЕЛЬНЫЕ УЧАСТНИКИ");
+            rules.AddRule("Оплата услуг тренера","Если вы занимаетесь с тренером, стоимость и порядок оплаты его услуг согласовываются непосредственно с тренером. Оплата услуг тренера не входит в стоимость аренды тренировочной зоны.",4);
+            rules.AddRule("Доплата за участника","За каждого дополнительного человека в арендованной зоне взимается доплата 250 рублей за сеанс, независимо от того, является ли он тренером или другим участником тренировки.",5);
+            rules.AddSection("4. БЕЗОПАСНОСТЬ");
+            rules.AddRule("Посторонние лица","В целях предотвращения травм и обеспечения беспрепятственного тренировочного процесса нахождение посторонних лиц в тренировочной зоне строго запрещено. Это относится в том числе к родителям спортсменов и другим сопровождающим. Исключение — зона для физических упражнений.",6);
             ShowChild(rules);
         }
         private void OpenInventory((string Name,string Description,int Count) item)
         {
             var spec=RentalInventory.Describe(item);
-            var card=new IceDetailsPage(item.Name.ToUpperInvariant());
+            var card=new IceDetailsPage(item.Name.ToUpperInvariant(),860);
             card.AddIllustration(new InventoryIllustration(spec.Kind,spec.Variant));
-            card.AddField("Изображение","Схематическое изображение вида инвентаря.");
-            card.AddField("Количество на одну зону",item.Count+" шт.");
+            card.AddField("Количество",item.Count+" шт.");
             card.AddField("Тип",spec.Type);
             card.AddField("Материал",spec.Material);
             card.AddField("Размеры",spec.Size);
             card.AddField("Масса",spec.Weight);
-            card.AddField("Назначение",spec.Use);
             card.AddField("Справочные данные",spec.Reference);
             ShowChild(card);
         }

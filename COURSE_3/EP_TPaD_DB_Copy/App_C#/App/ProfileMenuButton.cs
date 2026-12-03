@@ -27,6 +27,11 @@ namespace LP_PopovD_App
                     hover||Focused?Color.FromArgb(24,113,167):Color.FromArgb(17,91,142));
                 using var edge=new Pen(Color.FromArgb(145,188,214),1);
                 g.FillPath(fill,shape);g.DrawPath(edge,shape);
+                if(Parent is ProfileMenuButton owner&&owner.Parent is Form1 rink)
+                {
+                    var absolute=Bounds;absolute.Offset(owner.Location);
+                    rink.DrawPuckUnderCaption(g,absolute);
+                }
                 string text=Text;
                 // Two lines keep the entire longest caption readable at the
                 // minimum supported resolution instead of truncating it.
