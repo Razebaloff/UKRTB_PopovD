@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'COURSE_3/EP_TPaD_DB_Copy/App_C#/**'
+      - 'COURSE_3/EP_TPaD_DB_Copy/Models_of_DB/Physical_Model/**'
       - '.github/workflows/hockey-build.yml'
   workflow_dispatch:
 permissions:
@@ -29,3 +30,36 @@ jobs:
         run: dotnet build Tests/WinFormsChecks.csproj -c Release --nologo
       - name: Run profile and account UI checks
         run: dotnet run --project Tests/WinFormsChecks.csproj -c Release --no-build -- --profile-only
+      - name: Run order filter checks
+        run: dotnet run --project Tests/OrderQueryChecks.csproj -c Release
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: hockey_ci
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hockey_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply migrations and run rollback checks on isolated PostgreSQL 18
+        shell: bash
+        working-directory: 'COURSE_3/EP_TPaD_DB_Copy/Models_of_DB/Physical_Model'
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          for n in 3 6 9 10 11 13 14 15 19 21 24 26 27 25 28; do
+            file=(Task"$n"-*.sql)
+            if [ "${#file[@]}" -ne 1 ] || [ ! -f "${file[0]}" ]; then
+              echo "Missing or ambiguous Task$n migration"; exit 1
+            fi
+            echo "Running ${file[0]}"
+            docker exec -i "$PG_CONTAINER" psql -U postgres -d hockey_ci -v ON_ERROR_STOP=1 < "${file[0]}"
+          done

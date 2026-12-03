@@ -189,6 +189,16 @@ internal static class WinFormsChecks
 
     private static int EmbeddedSectionChecks()
     {
+        using var form=new Form1();
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        var screen=typeof(Form1).GetField("screen",flags)!;
+        var back=typeof(Form1).GetProperty("BackTarget",flags)!;
+        screen.SetValue(form,AppScreen.PasswordChange);
+        if((AppScreen)back.GetValue(form)! != AppScreen.Account)throw new InvalidOperationException("Password back target.");
+        screen.SetValue(form,AppScreen.VerifyContact);
+        if((AppScreen)back.GetValue(form)! != AppScreen.Account)throw new InvalidOperationException("Contact back target.");
+        screen.SetValue(form,AppScreen.Orders);
+        if((AppScreen)back.GetValue(form)! != AppScreen.Menu)throw new InvalidOperationException("Orders back target.");
         using var pass=new PasswordChangePanel(new DeviceAccountSessions(),1L,new PasswordRecoveryContacts("test@example.invalid","+79000000001"));
         if(pass.IsBusy)throw new InvalidOperationException("Password change must be embedded and idle.");
         var actor=new HockeyActor(1,"test","user","Иванов","Иван","","test@example.invalid");
@@ -205,7 +215,7 @@ internal static class WinFormsChecks
         var captions=Descendants(info).OfType<Label>().Select(l=>l.Text).ToArray();
         if(captions.Any(x=>x.Contains("Техника катания"))||!captions.Any(x=>x.Contains("имитатором вратаря")))
             throw new InvalidOperationException("Training information incorrect.");
-        return 4;
+        return 7;
     }
 
     private static int AccountSelectorPopupLifetime()

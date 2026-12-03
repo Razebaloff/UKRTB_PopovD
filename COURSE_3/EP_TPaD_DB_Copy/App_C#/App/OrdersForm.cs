@@ -218,18 +218,23 @@ namespace LP_PopovD_App
             Field(4,"Арендатор",x.Tenant);Field(5,"Статус",x.Status);
             Field(6,"Стоимость, ₽",x.Price.ToString("N2"));Field(7,"Логин",x.Login);
             Field(8,"Оплата","Не предусмотрена учебной версией");
-            var close=Button("К СПИСКУ ЗАКАЗОВ",()=>{Controls.Remove(dialog);detailsPanel=null;dialog.Dispose();});
+            var close=Button("К СПИСКУ ЗАКАЗОВ",()=>
+            {
+                Controls.Remove(dialog);detailsPanel=null;dialog.Dispose();
+                top.Visible=grid.Visible=actions.Visible=true;grid.Focus();
+            });
             layout.Controls.Add(close,1,9);dialog.Controls.Add(layout);
+            top.Visible=grid.Visible=actions.Visible=false;
             detailsPanel=dialog;Controls.Add(dialog);dialog.BringToFront();close.Focus();
         }
         private async Task Change(string action)
         {
             var x=await RefreshSelected();
             if((OwnOnly&&(x.Owner!=actor.Id || action!="cancel")) || (initialRole=="manager"&&action is not ("confirm" or "cancel")) || (initialRole=="administrator"&&action is not ("cancel" or "delete"))) throw new InvalidOperationException("Операция недоступна.");
-            string verb=action switch {"delete"=>"Безвозвратно удалить отменённый заказ","cancel"=>"Отменить заказ","confirm"=>"Подтвердить заказ","receive"=>"Подтвердить получение услуги",_=>throw new InvalidOperationException("Операция недоступна.")};
+            string verb=action switch {"delete"=>"Безвозвратно удалить отменённый заказ","cancel"=>"Отменить заказ","confirm"=>"Подтвердить заказ",_=>throw new InvalidOperationException("Операция недоступна.")};
             if(MessageBox.Show(this,$"{verb}?\n{x.Date:dd.MM.yyyy} · {TrainingSchedule.Slots[x.Slot].Label} · {Zones(x.Zones)}\nID: {x.Id}","Подтверждение",MessageBoxButtons.YesNo,action=="delete"?MessageBoxIcon.Warning:MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             await Task.Run(()=>db.Change(login,x.Id,action));await ReloadAsync();
-            string success=action switch {"delete"=>"Заказ удалён.","cancel"=>"Заказ отменён.","confirm"=>"Заказ подтверждён.","receive"=>"Получение услуги подтверждено.",_=>"Операция выполнена."};
+            string success=action switch {"delete"=>"Заказ удалён.","cancel"=>"Заказ отменён.","confirm"=>"Заказ подтверждён.",_=>"Операция выполнена."};
             MessageBox.Show(this,success,"Заказ",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
         private async Task Edit()

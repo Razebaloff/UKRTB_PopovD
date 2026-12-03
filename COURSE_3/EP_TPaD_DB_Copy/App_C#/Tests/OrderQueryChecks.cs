@@ -10,6 +10,10 @@ void Check(bool ok,string name){if(!ok)throw new Exception(name);}
 List<HockeyOrder> Run(OrderFilter f,long? owner=null)=>OrderQuery.Apply(rows,f,sorts,owner);
 Check(Run(new("иванов 10.12.2026")).SequenceEqual(new[]{e,a}),"multi-field search");
 Check(Run(new("User02"),1).Count==0,"own scope");
+Check(Run(new(a.Id.ToString()),1).Count==0,"customer order ID excluded");
+Check(Run(new("Иванов"),1).Count==0,"customer tenant excluded");
+Check(Run(new("10.12.2026"),1).SequenceEqual(new[]{e,a}),"customer date search retained");
+Check(Run(new(a.Id.ToString())).Single()==a,"staff ID search retained");
 Check(Run(new("User02")).Single()==b,"staff login");
 Check(Run(new(Status:"Новый",Zones:1,Slot:0,From:day,To:day,MinPrice:1000,MaxPrice:1000)).Single()==e,"combined filters");
 Check(Run(new(MinPrice:2000,MaxPrice:1000)).Count==0,"invalid prices");

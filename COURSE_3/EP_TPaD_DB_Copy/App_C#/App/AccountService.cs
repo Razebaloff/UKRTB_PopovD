@@ -147,9 +147,9 @@ namespace LP_PopovD_App
             if(sqlite)return;
             await using DbConnection db=await OpenAsync();
             await using DbCommand command=db.CreateCommand();
-            command.CommandText="SELECT to_regprocedure('public.hockey_save_profile_contact(bigint,text,text,text,text,text)') IS NOT NULL";
+            command.CommandText="SELECT to_regprocedure('public.hockey_save_profile_contact(bigint,text,text,text,text,text)') IS NOT NULL AND to_regprocedure('public.hockey_mark_registration_phone(bigint,text)') IS NOT NULL";
             if(await command.ExecuteScalarAsync() is not true)
-                throw new InvalidOperationException("Для регистрации по телефону выполните Task21-Profile_contact.sql в PostgreSQL.");
+                throw new InvalidOperationException("Для регистрации по телефону выполните Task21 и Task24 в PostgreSQL.");
         }
 
         internal async Task InsertAsync(string login, string email, byte[] salt, byte[] hash, int iterations, RegistrationProfile profile,bool verifiedPhone=false)

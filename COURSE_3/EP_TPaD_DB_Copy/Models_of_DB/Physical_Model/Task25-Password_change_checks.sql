@@ -34,6 +34,9 @@ BEGIN
  PERFORM public.hockey_issue_device_session(a,d2,t2);
  UPDATE public.hockey_account SET phone='+79000000002' WHERE id_account=a;
  IF (SELECT verified_phone FROM public.hockey_password_contacts(a,d1,t1)) IS DISTINCT FROM '' THEN RAISE EXCEPTION 'Changed contact still trusted'; END IF;
+ IF to_regprocedure('public.hockey_mark_contact_verified(bigint,uuid,bytea,text,text)') IS NOT NULL THEN
+  EXECUTE 'SELECT public.hockey_mark_contact_verified($1,$2,$3,$4,$5)' USING a,d1,t1,'email',addr;
+ END IF;
  PERFORM public.hockey_change_password(a,d1,t1,'email',addr,decode(repeat('77',24),'hex'),decode(repeat('88',32),'hex'),600000,false);
  IF EXISTS(SELECT 1 FROM public.hockey_device_session WHERE id_account=a) THEN RAISE EXCEPTION 'Full logout failed'; END IF;
  IF (SELECT id_account FROM public.hockey_resolve_device_session(d1,t3)) IS DISTINCT FROM b THEN RAISE EXCEPTION 'Unrelated account lost'; END IF;
