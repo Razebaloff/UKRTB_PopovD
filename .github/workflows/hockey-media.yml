@@ -17,8 +17,7 @@ jobs:
       - name: Prepare offline media
         working-directory: 'COURSE_3/EP_TPaD_DB_Copy/App_C#'
         run: |
-          python -m pip install --quiet requests Pillow
-          command -v ffmpeg
+          python -m pip install --quiet requests Pillow imageio-ffmpeg
           python Tools/prepare_media.py
       - name: Publish only prepared project media
         shell: bash

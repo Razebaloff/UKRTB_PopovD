@@ -3,6 +3,7 @@
 from pathlib import Path
 import concurrent.futures, html, io, json, os, re, subprocess, tempfile
 import requests
+import imageio_ffmpeg
 from PIL import Image, ImageChops
 from collections import deque
 
@@ -58,7 +59,7 @@ def make_clip(index, item):
         for url in urls:
             try:
                 raw.write_bytes(get(url,80_000_000))
-                subprocess.run(["ffmpeg","-v","error","-y","-i",str(raw),"-t","4","-an","-vf",
+                subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-v","error","-y","-i",str(raw),"-t","4","-an","-vf",
                     "fps=20,scale=480:270:force_original_aspect_ratio=decrease:flags=lanczos,pad=480:270:(ow-iw)/2:(oh-ih)/2,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer",
                     "-loop","0",str(temp)],check=True,timeout=60,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 with Image.open(temp) as im:
