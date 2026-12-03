@@ -13,7 +13,18 @@ internal static class WinFormsChecks
         Application.SetCompatibleTextRenderingDefault(false);
         if(commandLine.Contains("--profile-only",StringComparer.Ordinal))
         {
-            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime()+EmbeddedSectionChecks()+RentalDetailsChecks()+MenuPhysicsChecks()+DetailsViewportChecks()+CancellationAndSortingChecks()+OrderLifecycleChecks();
+            int count=0;
+            void Run(string name,Func<int> check){Console.WriteLine("START "+name);count+=check();Console.WriteLine("PASS "+name);}
+            Run(nameof(ProfileEditState),ProfileEditState);
+            Run(nameof(AccountSelectorVisuals),AccountSelectorVisuals);
+            Run(nameof(AccountSelectorPopupLifetime),AccountSelectorPopupLifetime);
+            Run(nameof(EmbeddedSectionChecks),EmbeddedSectionChecks);
+            Run(nameof(RentalDetailsChecks),RentalDetailsChecks);
+            Run(nameof(MenuPhysicsChecks),MenuPhysicsChecks);
+            Run(nameof(DetailsViewportChecks),DetailsViewportChecks);
+            Run(nameof(CancellationAndSortingChecks),CancellationAndSortingChecks);
+            Run(nameof(OrderLifecycleChecks),OrderLifecycleChecks);
+            Run(nameof(OfflineMediaChecks),OfflineMediaChecks);
             Console.WriteLine($"Passed: {count} profile and account UI checks.");
             return 0;
         }
@@ -272,6 +283,47 @@ internal static class WinFormsChecks
         for(int i=0;i<120;i++)MenuPuckPhysics.Step(ref p,ref v,1f/60,null,null);
         if(!MenuPuckPhysics.Inside(p))throw new InvalidOperationException("Corner collision failed.");
         return 3;
+    }
+
+    private static int OfflineMediaChecks()
+    {
+        var assembly=typeof(Form1).Assembly;
+        int checkedFiles=0;
+        for(int i=0;i<8;i++)
+        {
+            using var stream=assembly.GetManifestResourceStream("LP_PopovD_App.Media.rule"+i+".gif")
+                ??throw new InvalidOperationException("Missing offline video: "+i);
+            using var image=Image.FromStream(stream,true,true);
+            var dim=new System.Drawing.Imaging.FrameDimension(image.FrameDimensionsList[0]);
+            int frames=image.GetFrameCount(dim);
+            if(frames<20)throw new InvalidOperationException("Rule is not motion footage: "+i);
+            image.SelectActiveFrame(dim,0);
+            using var first=new Bitmap(image);
+            image.SelectActiveFrame(dim,frames/2);
+            using var second=new Bitmap(image);
+            bool changed=false;
+            for(int y=0;y<first.Height&&!changed;y+=7)for(int x=0;x<first.Width;x+=7)
+                if(first.GetPixel(x,y)!=second.GetPixel(x,y)){changed=true;break;}
+            if(!changed)throw new InvalidOperationException("Static rule clip: "+i);
+            checkedFiles++;
+        }
+        foreach(string name in new[]{"cone","puck0","puck1","puck2","ball0","ball1"})
+        {
+            using var stream=assembly.GetManifestResourceStream("LP_PopovD_App.Media."+name+".png")
+                ??throw new InvalidOperationException("Missing offline photo: "+name);
+            using var image=Image.FromStream(stream,true,true);
+            using var bitmap=new Bitmap(image);
+            bool transparent=false,opaque=false;
+            for(int y=0;y<bitmap.Height&&!(transparent&&opaque);y+=3)
+                for(int x=0;x<bitmap.Width;x+=3)
+                {
+                    int alpha=bitmap.GetPixel(x,y).A;
+                    transparent|=alpha<20;opaque|=alpha>240;
+                }
+            if(!transparent||!opaque)throw new InvalidOperationException("Photo lacks transparent background or subject: "+name);
+            checkedFiles++;
+        }
+        return checkedFiles;
     }
 
     private static int OrderLifecycleChecks()
