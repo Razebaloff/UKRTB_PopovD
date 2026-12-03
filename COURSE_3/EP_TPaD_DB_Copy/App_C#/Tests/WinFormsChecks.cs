@@ -212,7 +212,7 @@ internal static class WinFormsChecks
             typeof(TrainingBookingDialog).GetMethod("OpenRules",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,null);
             if(!Descendants(dialog).OfType<Label>().Any(l=>l.Text.Contains("Запрещается намеренно повреждать"))||
                 !Descendants(dialog).OfType<Label>().Any(l=>l.Text.Contains("250 рублей"))||
-                Descendants(dialog).OfType<RentalRulePreview>().Count()!=7)
+                Descendants(dialog).OfType<RentalRulePreview>().Count()!=8)
                 throw new InvalidOperationException("Rental rules missing.");
             typeof(TrainingBookingDialog).GetMethod("CloseChild",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,null);
             foreach(var item in stock)

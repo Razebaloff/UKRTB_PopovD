@@ -25,8 +25,10 @@ namespace LP_PopovD_App
         private readonly NumericUpDown maxPrice=new(){Width=110,DecimalPlaces=2,Maximum=19999999999.98m,ThousandsSeparator=true};
         private readonly CheckBox useMin=new(){Text="Цена от",AutoSize=true};
         private readonly CheckBox useMax=new(){Text="Цена до",AutoSize=true};
-        private readonly ComboBox[] sortFields=Enumerable.Range(0,3).Select(_=>new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=118}).ToArray();
-        private readonly CheckBox[] descending=Enumerable.Range(0,3).Select(_=>new CheckBox{Text="Убыв.",AutoSize=true}).ToArray();
+        private readonly ComboBox[] sortFields=Enumerable.Range(0,8).Select(_=>new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Width=118}).ToArray();
+        private readonly CheckBox[] descending=Enumerable.Range(0,8).Select(_=>new CheckBox{Text="Убыв.",AutoSize=true}).ToArray();
+        private int sortCount=1;
+        private Button? addSort,removeSort;
         private readonly Label filterHint=new(){AutoSize=true,ForeColor=Color.FromArgb(176,214,235)};
         private bool updatingFilters,updatingGrid,operationBusy;
         private readonly FlowLayoutPanel top=new(){Dock=DockStyle.Top,Height=180,AutoScroll=true,WrapContents=true,Padding=new Padding(16,6,16,6)};
@@ -64,14 +66,18 @@ namespace LP_PopovD_App
             foreach(var slot in TrainingSchedule.Slots)slotFilter.Items.Add(slot.Label);
             slotFilter.SelectedIndex=0;
             string[] names=OwnOnly?new[]{"—","Дата","Время","Зона","Статус","Цена","Арендатор","ID"}:new[]{"—","Дата","Время","Зона","Статус","Цена","Арендатор","ID","Логин"};
-            for(int i=0;i<3;i++){sortFields[i].Items.AddRange(names);sortFields[i].SelectedIndex=i+1;}
+            for(int i=0;i<sortFields.Length;i++){sortFields[i].Items.AddRange(names);sortFields[i].SelectedIndex=i==0?1:0;}
             Label Caption(string value)=>new(){Text=value,AutoSize=true,Padding=new Padding(0,6,0,0)};
             top.Controls.AddRange(new Control[]{search,status,zone,slotFilter,Caption("С"),from,Caption("По"),to});
             top.SetFlowBreak(to,true);
             top.Controls.AddRange(new Control[]{useMin,minPrice,useMax,maxPrice,Button("Сбросить",ResetFilters),AsyncButton("Обновить",ReloadAsync)});
             top.SetFlowBreak(top.Controls[top.Controls.Count-1],true);
-            for(int i=0;i<3;i++){top.Controls.Add(Caption($"Сортировка {i+1}"));top.Controls.Add(sortFields[i]);top.Controls.Add(descending[i]);}
-            top.SetFlowBreak(descending[2],true);top.Controls.Add(filterHint);
+            top.Controls.Add(Caption("Сортировка"));
+            for(int i=0;i<sortFields.Length;i++){top.Controls.Add(sortFields[i]);top.Controls.Add(descending[i]);}
+            addSort=Button("Добавить сортировку",()=>{if(sortCount<sortFields[0].Items.Count-1){sortCount++;UpdateSortVisibility();Filter();}});
+            removeSort=Button("Убрать сортировку",()=>{if(sortCount>1){sortCount--;sortFields[sortCount].SelectedIndex=0;descending[sortCount].Checked=false;UpdateSortVisibility();Filter();}});
+            top.Controls.Add(addSort);top.Controls.Add(removeSort);
+            top.SetFlowBreak(removeSort,true);top.Controls.Add(filterHint);
             minPrice.Enabled=maxPrice.Enabled=false;
             search.TextChanged+=(_,_)=>Filter(); status.SelectedIndexChanged+=(_,_)=>Filter();zone.SelectedIndexChanged+=(_,_)=>Filter();
             slotFilter.SelectedIndexChanged+=(_,_)=>Filter();from.ValueChanged+=(_,_)=>Filter();to.ValueChanged+=(_,_)=>Filter();
@@ -104,6 +110,10 @@ namespace LP_PopovD_App
             grid.Columns[1].FillWeight=95;grid.Columns[2].FillWeight=105;grid.Columns[3].FillWeight=85;
             grid.Columns[4].FillWeight=145;grid.Columns[5].FillWeight=135;grid.Columns[6].FillWeight=95;
             grid.Columns[5].MinimumWidth=110;
+            grid.Columns[6].AutoSizeMode=DataGridViewAutoSizeColumnMode.None;
+            grid.Columns[6].MinimumWidth=170;grid.Columns[6].Width=190;
+            grid.Columns[6].DefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleRight;
+            grid.Columns[6].DefaultCellStyle.WrapMode=DataGridViewTriState.False;
             if(OwnOnly)grid.Columns[0].Visible=false;
             viewButton=AsyncButton("Детали заказа",ViewOrder);actions.Controls.Add(viewButton);
             grid.CellDoubleClick+=async (_,e)=>{if(e.RowIndex>=0)await RunOperation(ViewOrder);};
@@ -123,7 +133,7 @@ namespace LP_PopovD_App
                 var x=visible[e.RowIndex];
                 e.Value=e.ColumnIndex switch {0=>x.Id,1=>x.Date.ToString("dd.MM.yyyy"),2=>TrainingSchedule.Slots[x.Slot].Label,3=>Zones(x.Zones),4=>x.Tenant,5=>x.Status,6=>x.Price.ToString("N2"),7=>x.Login,_=>null};
             };
-            WrapFilterFields();
+            WrapFilterFields();UpdateSortVisibility();
             content.Controls.Add(grid);
             Controls.Add(content);Controls.Add(footerInfo);Controls.Add(actions);Controls.Add(top);Controls.Add(heading);
             SizeChanged+=(_,_)=>ApplyLayout();
@@ -151,6 +161,21 @@ namespace LP_PopovD_App
                     top.Controls.Add(frame);top.Controls.SetChildIndex(frame,position);
                     top.SetFlowBreak(frame,flowBreak);
                 }
+            }
+            finally{top.ResumeLayout(true);}
+        }
+        private void UpdateSortVisibility()
+        {
+            top.SuspendLayout();
+            try
+            {
+                for(int i=0;i<sortFields.Length;i++)
+                {
+                    if(sortFields[i].Parent is IceFilterFrame frame)frame.Visible=i<sortCount;
+                    descending[i].Visible=i<sortCount;
+                }
+                if(addSort!=null)addSort.Enabled=sortCount<Math.Min(sortFields.Length,sortFields[0].Items.Count-1);
+                if(removeSort!=null)removeSort.Visible=sortCount>1;
             }
             finally{top.ResumeLayout(true);}
         }
@@ -195,6 +220,8 @@ namespace LP_PopovD_App
                     }
                     int row=(int)(46*scale);
                     grid.RowTemplate.Height=row;grid.ColumnHeadersHeight=row;
+                    // Reserve room for the largest permitted two-zone price, including decimals.
+                    grid.Columns[6].Width=Math.Max(170,TextRenderer.MeasureText(19999999999.98m.ToString("N2"),gridFont).Width+30);
                     // Virtual rows use the shared template; do not materialize every order on resize.
                     old?.Dispose();oldHeading?.Dispose();oldGrid?.Dispose();
                 }
@@ -296,7 +323,9 @@ namespace LP_PopovD_App
                 search.Clear();status.SelectedIndex=0;zone.SelectedIndex=0;slotFilter.SelectedIndex=0;
                 from.Checked=to.Checked=false;useMin.Checked=useMax.Checked=false;
                 minPrice.Value=maxPrice.Value=0;
-                for(int i=0;i<3;i++){sortFields[i].SelectedIndex=i+1;descending[i].Checked=false;}
+                sortCount=1;
+                for(int i=0;i<sortFields.Length;i++){sortFields[i].SelectedIndex=i==0?1:0;descending[i].Checked=false;}
+                UpdateSortVisibility();
             }
             finally{updatingFilters=false;}
             Filter();
@@ -308,7 +337,7 @@ namespace LP_PopovD_App
                 zone.SelectedIndex>0?zone.SelectedIndex:null,slotFilter.SelectedIndex>0?slotFilter.SelectedIndex-1:null,
                 from.Checked?from.Value.Date:null,to.Checked?to.Value.Date:null,
                 useMin.Checked?minPrice.Value:null,useMax.Checked?maxPrice.Value:null);
-            var keys=sortFields.Select((field,i)=>new OrderSort((OrderSortField)Math.Max(0,field.SelectedIndex),descending[i].Checked)).ToArray();
+            var keys=sortFields.Take(sortCount).Select((field,i)=>new OrderSort((OrderSortField)Math.Max(0,field.SelectedIndex),descending[i].Checked)).ToArray();
             filterHint.Text=filter.Error??(OwnOnly?"Поиск по дате, времени, зоне, статусу и цене.":"Поиск по нескольким полям: слова могут находиться в разных столбцах.");
             Guid? selected=grid.CurrentRow is {Index:>=0} previous&&previous.Index<visible.Count?visible[previous.Index].Id:null;
             visible=OrderQuery.Apply(orders,filter,keys,OwnOnly?actor.Id:null);
@@ -349,9 +378,12 @@ namespace LP_PopovD_App
             dialog.AddField("Арендатор",x.Tenant);
             dialog.AddField("Стоимость",x.Price.ToString("N2")+" ₽");
             dialog.AddField("Оплата","Не предусмотрена учебной версией");
-            dialog.AddSection("РЕКВИЗИТЫ");
-            dialog.AddField("ID заказа",x.Id.ToString());
+            if(x.Status=="Отменён")dialog.AddField("Расчётное удержание (учебный учёт)",x.CancellationFee.ToString("N2")+" ₽");
+            dialog.AddSection("ДАННЫЕ АККАУНТА АРЕНДАТОРА");
             dialog.AddField("Логин",x.Login);
+            dialog.AddField("Номер телефона",string.IsNullOrWhiteSpace(x.Phone)?"Не указан":PhoneNumberRules.Display(x.Phone));
+            dialog.AddField("Электронная почта",string.IsNullOrWhiteSpace(x.Email)?"Не указана":x.Email);
+            dialog.AddField("ID заказа",x.Id.ToString());
             dialog.AddAction("К СПИСКУ ЗАКАЗОВ",false,()=>
             {
                 Controls.Remove(dialog);detailsPanel=null;dialog.Dispose();
@@ -366,7 +398,14 @@ namespace LP_PopovD_App
             var x=await RefreshSelected();
             if((OwnOnly&&(x.Owner!=actor.Id || action!="cancel")) || (initialRole=="manager"&&action is not ("confirm" or "cancel")) || (initialRole=="administrator"&&action is not ("cancel" or "delete"))) throw new InvalidOperationException("Операция недоступна.");
             string verb=action switch {"delete"=>"Безвозвратно удалить отменённый заказ","cancel"=>"Отменить заказ","confirm"=>"Подтвердить заказ",_=>throw new InvalidOperationException("Операция недоступна.")};
-            if(FindForm() is not Form1 host || !await host.ConfirmInternalAsync($"{verb}?\n{x.Date:dd.MM.yyyy} · {TrainingSchedule.Slots[x.Slot].Label} · {Zones(x.Zones)}\nID: {x.Id}"))return;
+            string feeInfo="";
+            if(OwnOnly&&action=="cancel")
+            {
+                DateTime now=TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow,"Ekaterinburg Standard Time");
+                decimal fee=CancellationPolicy.Estimate(x.Price,x.Date.Date.Add(TrainingSchedule.Slots[x.Slot].Start.ToTimeSpan()),now);
+                feeInfo=$"\nРасчётное удержание: {fee:N2} ₽. Менее 24 часов — 20%. Реальные платежи не выполняются.";
+            }
+            if(FindForm() is not Form1 host || !await host.ConfirmInternalAsync($"{verb}?\n{x.Date:dd.MM.yyyy} · {TrainingSchedule.Slots[x.Slot].Label} · {Zones(x.Zones)}\nID: {x.Id}{feeInfo}"))return;
             await Task.Run(()=>db.Change(login,x.Id,action));await ReloadAsync();
             string success=action switch {"delete"=>"Заказ удалён.","cancel"=>"Заказ отменён.","confirm"=>"Заказ подтверждён.",_=>"Операция выполнена."};
             hint.Text=success;

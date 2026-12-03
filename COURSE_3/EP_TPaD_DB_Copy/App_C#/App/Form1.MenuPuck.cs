@@ -69,11 +69,26 @@ namespace LP_PopovD_App
         private float puckTime=-1;
         private int lastMenuGlowFrame=-1;
         private bool menuPuckVisible;
+        // Compose descendant HWNDs back-to-front in a single native buffer.
+        // This prevents the rink and the captions from presenting different puck frames.
+        protected override CreateParams CreateParams
+        {
+            get { var cp=base.CreateParams;cp.ExStyle|=0x02000000;return cp; }
+        }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct PuckDirtyRect
+        {
+            internal int Left,Top,Right,Bottom;
+        }
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return:System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool RedrawWindow(IntPtr hwnd,ref PuckDirtyRect rect,IntPtr region,uint flags);
         private Rectangle PuckPixels(PointF point)
         {
             RectangleF canvas=RinkDrawing.GetCanvasBounds(ClientSize);
             float scale=canvas.Width/RinkDrawing.Width,r=MenuPuckPhysics.Radius*scale;
-            return Rectangle.Ceiling(new RectangleF(canvas.X+point.X*scale-r-3,canvas.Y+point.Y*scale-r-3,2*r+6,2*r+6));
+            float x=canvas.X+point.X*scale,y=canvas.Y+point.Y*scale;
+            return Rectangle.FromLTRB((int)Math.Floor(x-r-4),(int)Math.Floor(y-r-4),(int)Math.Ceiling(x+r+4),(int)Math.Ceiling(y+r+4));
         }
         private void DrawMenuPuck(Graphics g)
         {
@@ -84,7 +99,7 @@ namespace LP_PopovD_App
             var state=g.Save();
             try
             {
-                g.SmoothingMode=SmoothingMode.AntiAlias;
+                g.SmoothingMode=SmoothingMode.AntiAlias;g.PixelOffsetMode=PixelOffsetMode.HighQuality;
                 using var rubber=new SolidBrush(Color.FromArgb(20,25,30));
                 using var edge=new Pen(Color.FromArgb(145,162,176),Math.Max(1,scale));
                 g.FillEllipse(rubber,x-r,y-r,2*r,2*r);
@@ -128,14 +143,12 @@ namespace LP_PopovD_App
             // Composite the entire sprite in the parent's double-buffered paint.
             // Repaint old and new extents together, with no moving child HWND.
             Rectangle dirty=Rectangle.Union(previousBounds,PuckPixels(menuPuck));
-            Invalidate(dirty,false);
-            foreach(Control button in new Control[]{rentButton,profileButton,informationButton,scheduleButton,myOrdersButton,backButton})
-            {
-                if(!button.Visible||!button.Bounds.IntersectsWith(dirty))continue;
-                Rectangle local=Rectangle.Intersect(dirty,button.Bounds);
-                local.Offset(-button.Left,-button.Top);
-                button.Invalidate(local,true);
-            }
+            if(!IsHandleCreated)return;
+            var rect=new PuckDirtyRect{Left=dirty.Left,Top=dirty.Top,Right=dirty.Right,Bottom=dirty.Bottom};
+            // RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_NOERASE.
+            // One synchronous paint transaction, no separate child invalidations.
+            if(!RedrawWindow(Handle,ref rect,IntPtr.Zero,0x0001|0x0080|0x0100|0x0020))
+                Invalidate(dirty,true);
         }
     }
 }

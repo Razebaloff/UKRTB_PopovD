@@ -137,18 +137,18 @@ namespace LP_PopovD_App
             using var c=Open();
             var actor=Actor(c,login);
             // Фильтр владельца применяется до агрегации; отдельные статические запросы вместо OR.
-            const string select="SELECT id_booking,booking_date,slot,zones,tenant,status,price,login,id_account FROM public.hockey_order_report";
-            const string order=" ORDER BY booking_date,slot,id_booking";
+            const string select="SELECT o.id_booking,o.booking_date,o.slot,o.zones,o.tenant,o.status,o.price,a.login,o.id_account,coalesce(to_jsonb(a)->>'phone',''),a.email,coalesce((to_jsonb(b)->>'cancellation_fee')::numeric,0) FROM public.hockey_order_report o JOIN public.hockey_account a ON a.id_account=o.id_account JOIN public.hockey_booking b ON b.id_booking=o.id_booking";
+            const string order=" ORDER BY o.booking_date,o.slot,o.id_booking";
             bool staff=!ownOnly && (actor.Role is "manager" or "administrator");
             // Только константные фрагменты SQL; ID передаётся параметром.
-            string where=staff?(selected.HasValue?" WHERE id_booking=@id":""):
-                (selected.HasValue?" WHERE id_account=@a AND id_booking=@id":" WHERE id_account=@a");
+            string where=staff?(selected.HasValue?" WHERE o.id_booking=@id":""):
+                (selected.HasValue?" WHERE o.id_account=@a AND o.id_booking=@id":" WHERE o.id_account=@a");
             using var q=Cmd(c,select+where+order);
             if(!staff)q.Parameters.AddWithValue("a",actor.Id);
             if(selected.HasValue)q.Parameters.AddWithValue("id",selected.Value);
             using var r=q.ExecuteReader();
             var rows=new List<HockeyOrder>();
-            while(r.Read()) rows.Add(new(r.GetGuid(0),r.GetFieldValue<DateOnly>(1).ToDateTime(TimeOnly.MinValue),r.GetInt32(2),r.GetInt32(3),r.GetString(4),r.GetString(5),r.GetDecimal(6),r.GetString(7),r.GetInt64(8)));
+            while(r.Read()) rows.Add(new(r.GetGuid(0),r.GetFieldValue<DateOnly>(1).ToDateTime(TimeOnly.MinValue),r.GetInt32(2),r.GetInt32(3),r.GetString(4),r.GetString(5),r.GetDecimal(6),r.GetString(7),r.GetInt64(8)){Phone=r.GetString(9),Email=r.GetString(10),CancellationFee=r.GetDecimal(11)});
             return (actor,rows);
         }
         internal void Change(string login,Guid id,string action,string? tenant=null,decimal? price=null)
@@ -162,6 +162,11 @@ namespace LP_PopovD_App
             if(action=="edit"&&tenant!=null)throw new InvalidOperationException("Арендатор не изменяется.");
             if(action=="edit"&&!price.HasValue)return;
             if(price.HasValue&&(price.Value<0||price.Value>9999999999.99m||decimal.Round(price.Value,2)!=price.Value))throw new InvalidOperationException("Цена должна быть неотрицательной и содержать не более двух знаков после запятой.");
+            if(action=="cancel"&&actor.Role=="user")
+            {
+                using var check=Cmd(c,"SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='hockey_booking' AND column_name='cancellation_fee')");
+                if(check.ExecuteScalar() is not true)throw new InvalidOperationException("Выполните Task29-Cancellation_fee.sql.");
+            }
             using var q=Cmd(c,"SELECT public.hockey_change_booking(@a,@id,@action,@tenant,@price)",("a",actor.Id),("id",id),("action",action));
             q.Parameters.Add("tenant",NpgsqlDbType.Text).Value=(object?)tenant??DBNull.Value;
             q.Parameters.Add("price",NpgsqlDbType.Numeric).Value=(object?)price??DBNull.Value;

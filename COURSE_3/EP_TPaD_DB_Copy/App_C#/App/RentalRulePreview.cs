@@ -1,64 +1,80 @@
+using System.Net.Http;
 using System.Drawing.Drawing2D;
 namespace LP_PopovD_App
 {
     internal sealed class RentalRulePreview:Control
     {
+        private static readonly HttpClient Http=new(){Timeout=TimeSpan.FromSeconds(15)};
+        private static readonly string[] Photos={
+            "https://images.pexels.com/photos/6468721/pexels-photo-6468721.jpeg?auto=compress&cs=tinysrgb&w=1100",
+            "https://images.pexels.com/photos/6468610/pexels-photo-6468610.jpeg?auto=compress&cs=tinysrgb&w=1100",
+            "https://images.pexels.com/photos/6847538/pexels-photo-6847538.jpeg?auto=compress&cs=tinysrgb&w=1100",
+            "https://dimin.com/assets/images/NoCrop_800x800/11251f14abca4a1eb82065138188bb50.jpg",
+            "https://www.rmit.edu.au/content/dam/rmit/au/en/news/card-payment-stock-1220x732.jpeg",
+            "https://images.pexels.com/photos/6847906/pexels-photo-6847906.jpeg?auto=compress&cs=tinysrgb&w=1100",
+            "https://images.pexels.com/photos/6847357/pexels-photo-6847357.jpeg?auto=compress&cs=tinysrgb&w=1100",
+            "https://www.rmit.edu.au/content/dam/rmit/au/en/news/card-payment-stock-1220x732.jpeg"
+        };
+        private static readonly string[] Captions={"Тренировка с инвентарём","Бережное использование оборудования","Занятие в своей зоне","Раздевалка — пример","Отдельная оплата услуг тренера","Дополнительные участники · 250 ₽","Доступ только участникам тренировки","Менее 24 часов · расчёт 20%"};
         private readonly int kind;
         private readonly System.Windows.Forms.Timer timer=new(){Interval=33};
         private readonly System.Diagnostics.Stopwatch clock=new();
+        private readonly CancellationTokenSource life=new();
+        private Bitmap? photo;
+        private bool loading,failed;
         internal RentalRulePreview(int kind)
         {
-            this.kind=kind;Height=130;
+            this.kind=Math.Clamp(kind,0,Photos.Length-1);Height=260;
             SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
             timer.Tick+=(_,_)=>{if(Visible)Invalidate();else Stop();};
         }
-        internal void Start(){if(timer.Enabled)return;clock.Restart();timer.Start();Invalidate();}
+        internal void Start(){if(!timer.Enabled){clock.Restart();timer.Start();}if(photo==null&&!loading){failed=false;_ = LoadAsync();}Invalidate();}
         internal void Stop(){timer.Stop();clock.Stop();}
+        private async Task LoadAsync()
+        {
+            loading=true;var token=life.Token;
+            try
+            {
+                var image=await Task.Run(async()=>
+                {
+                    string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TerritoryHockey","rule-photos-v1");
+                    string file=Path.Combine(dir,kind+".jpg");
+                    byte[] data;
+                    if(File.Exists(file))data=await File.ReadAllBytesAsync(file,token);
+                    else
+                    {
+                        using var request=new HttpRequestMessage(HttpMethod.Get,Photos[kind]);request.Headers.UserAgent.ParseAdd("Mozilla/5.0");
+                        using var response=await Http.SendAsync(request,token);response.EnsureSuccessStatusCode();
+                        data=await response.Content.ReadAsByteArrayAsync(token);
+                        if(data.Length>10*1024*1024)throw new IOException("Photo size");
+                        try{Directory.CreateDirectory(dir);await File.WriteAllBytesAsync(file,data,token);}catch(IOException){}
+                    }
+                    using var stream=new MemoryStream(data);using var raw=Image.FromStream(stream,true,true);
+                    return new Bitmap(raw);
+                },token);
+                if(IsDisposed||token.IsCancellationRequested){image.Dispose();return;}
+                photo=image;Invalidate();
+            }
+            catch(Exception error) when(error is not OutOfMemoryException){if(!IsDisposed&&!token.IsCancellationRequested){failed=true;Invalidate();}}
+            finally{loading=false;}
+        }
         protected override void OnPaint(PaintEventArgs e)
         {
-            var g=e.Graphics;g.Clear(Color.FromArgb(12,34,57));g.SmoothingMode=SmoothingMode.AntiAlias;
-            float scale=Math.Min(Width/460f,Height/130f);if(scale<=0)return;
-            g.TranslateTransform((Width-460*scale)/2,(Height-130*scale)/2);g.ScaleTransform(scale,scale);
-            float t=(float)(clock.Elapsed.TotalSeconds%3/3),wave=(1-MathF.Cos(t*MathF.PI*2))/2;
-            using var blue=new SolidBrush(Color.FromArgb(64,163,221));using var green=new SolidBrush(Color.FromArgb(100,220,172));
-            using var red=new SolidBrush(Color.FromArgb(240,110,110));using var white=new SolidBrush(IceDetailsPage.Ink);
-            using var pen=new Pen(IceDetailsPage.Muted,2){StartCap=LineCap.Round,EndCap=LineCap.Round};
-            using var font=new Font(RinkTypography.FamilyName,16,FontStyle.Bold,GraphicsUnit.Pixel);
-            void Label(string value,float x,float y,Brush brush)=>g.DrawString(value,font,brush,x,y);
-            void Person(float x,float y,Brush brush){g.FillEllipse(brush,x-8,y,16,16);g.FillRectangle(brush,x-7,y+18,14,24);g.DrawLine(pen,x-3,y+42,x-9,y+52);g.DrawLine(pen,x+3,y+42,x+9,y+52);}
-            void Zone(float x,float y,float w,float h){g.DrawRectangle(pen,x,y,w,h);}
-            switch(kind)
+            var g=e.Graphics;g.Clear(IceDetailsPage.Background);
+            if(Width<4||Height<4)return;
+            float t=(float)(clock.Elapsed.TotalSeconds%6/6),wave=(1-MathF.Cos(t*MathF.PI*2))/2;
+            if(photo!=null)
             {
-                case 0:
-                case 1:
-                    Zone(40,12,380,84);
-                    for(int i=0;i<3;i++){float x=145+i*70;g.FillPolygon(blue,new[]{new PointF(x-10,74),new PointF(x,42),new PointF(x+10,74)});}
-                    g.FillEllipse(white,65+wave*315,33+12*MathF.Sin(t*12),14,14);
-                    Label(kind==0?"Дриблинг и броски":"Естественный износ допустим",115,106,green);
-                    break;
-                case 2:
-                    Zone(50,12,170,84);Zone(240,12,170,84);
-                    using(var tint=new SolidBrush(Color.FromArgb(55,100,220,172)))g.FillRectangle(tint,52,14,166,80);
-                    Person(82+wave*100,30,green);Label("Своя зона",95,104,green);Label("Другая зона",272,104,red);break;
-                case 3:
-                    string[] rooms={"Раздевалка","Туалет","Буфет","Зал ожидания"};
-                    for(int i=0;i<4;i++){float x=10+i*112;Zone(x,24,106,65);if(i==(int)(t*4))g.FillRectangle(blue,x+3,27,100,59);using var small=new Font(RinkTypography.FamilyName,12,GraphicsUnit.Pixel);g.DrawString(rooms[i],small,white,x+4,48);}
-                    Label("Разрешённые помещения",126,103,green);break;
-                case 4:
-                    Person(95,18,blue);Person(350,18,green);g.DrawLine(pen,130,48,310,48);
-                    g.FillEllipse(green,140+wave*145,35,28,28);Label("₽",147+wave*145,39,white);
-                    Label("Оплата тренеру отдельно",124,106,green);break;
-                case 5:
-                    Person(105,20,blue);Person(195,20,green);
-                    Label("+",145,38,white);Label("+250 ₽",265,37,green);
-                    g.FillRectangle(green,265,68,Math.Max(2,100*wave),5);Label("За дополнительного участника",80,106,white);break;
-                default:
-                    Zone(20,12,245,86);Zone(285,12,155,86);
-                    Person(95,22,blue);Person(235-wave*95,22,red);
-                    g.DrawLine(pen,265,10,265,100);Person(350,25,green);
-                    Label("Без посторонних",45,105,red);Label("Физнагрузки",312,105,green);break;
+                float scale=Math.Max(Width/(float)photo.Width,Height/(float)photo.Height)*(1+.12f*wave);
+                float w=photo.Width*scale,h=photo.Height*scale;
+                g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                g.DrawImage(photo,new RectangleF((Width-w)/2,(Height-h)/2,w,h));
+                using var fade=new LinearGradientBrush(new Rectangle(0,Height-70,Width,70),Color.Transparent,Color.FromArgb(230,12,34,57),90f);
+                g.FillRectangle(fade,0,Height-70,Width,70);
             }
+            else TextRenderer.DrawText(g,failed?"Фото временно недоступно":"Загрузка фотографии…",Font,new Rectangle(4,4,Width-8,Height-40),IceDetailsPage.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g,Captions[kind],Font,new Rectangle(12,Height-34,Width-24,28),IceDetailsPage.Ink,TextFormatFlags.HorizontalCenter|TextFormatFlags.EndEllipsis);
         }
-        protected override void Dispose(bool disposing){if(disposing){Stop();timer.Dispose();}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing){Stop();timer.Dispose();life.Cancel();life.Dispose();photo?.Dispose();}base.Dispose(disposing);}
     }
 }

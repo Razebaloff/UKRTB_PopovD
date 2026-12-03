@@ -55,7 +55,7 @@ jobs:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
-          for n in 3 6 9 10 11 13 14 15 19 21 24 26 27 25 28; do
+          for n in 3 6 9 10 11 13 14 15 19 21 24 26 27 25 28 29; do
             file=(Task"$n"-*.sql)
             if [ "${#file[@]}" -ne 1 ] || [ ! -f "${file[0]}" ]; then
               echo "Missing or ambiguous Task$n migration"; exit 1
