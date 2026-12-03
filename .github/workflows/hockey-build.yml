@@ -28,10 +28,13 @@ jobs:
         run: dotnet run --project Tests/AccountChecks.csproj -c Release
       - name: Build WinForms tests
         run: dotnet build Tests/WinFormsChecks.csproj -c Release --nologo
-      - name: Run profile and account UI checks
-        run: dotnet run --project Tests/WinFormsChecks.csproj -c Release --no-build -- --profile-only
+      - name: Verify bundled video and photo assets
+        run: dotnet run --project Tests/WinFormsChecks.csproj -c Release --no-build -- --media-only
       - name: Run order filter checks
         run: dotnet run --project Tests/OrderQueryChecks.csproj -c Release
+      - name: Run profile and account UI checks
+        timeout-minutes: 3
+        run: dotnet run --project Tests/WinFormsChecks.csproj -c Release --no-build -- --profile-only
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 10

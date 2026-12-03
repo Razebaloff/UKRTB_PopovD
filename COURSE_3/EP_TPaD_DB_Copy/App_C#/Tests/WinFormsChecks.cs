@@ -9,8 +9,14 @@ internal static class WinFormsChecks
     private static int Main(string[] commandLine)
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if(commandLine.Contains("--media-only",StringComparer.Ordinal))
+        {
+            Console.WriteLine($"Passed: {OfflineMediaChecks()} offline media checks.");
+            return 0;
+        }
         if(commandLine.Contains("--profile-only",StringComparer.Ordinal))
         {
             int count=0;
