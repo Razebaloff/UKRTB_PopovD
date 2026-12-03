@@ -1,0 +1,33 @@
+name: Prepare local hockey media
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'COURSE_3/EP_TPaD_DB_Copy/App_C#/Tools/prepare_media.py'
+      - '.github/workflows/hockey-media.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  media:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare offline media
+        working-directory: 'COURSE_3/EP_TPaD_DB_Copy/App_C#'
+        run: |
+          python -m pip install --quiet requests Pillow
+          command -v ffmpeg
+          python Tools/prepare_media.py
+      - name: Publish only prepared project media
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- 'COURSE_3/EP_TPaD_DB_Copy/App_C#/App/Media'
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Bundle local hockey media assets'
+          git pull --rebase origin main
+          git push origin HEAD:main

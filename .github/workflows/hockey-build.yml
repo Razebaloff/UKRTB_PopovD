@@ -63,3 +63,5 @@ jobs:
             echo "Running ${file[0]}"
             docker exec -i "$PG_CONTAINER" psql -U postgres -d hockey_ci -v ON_ERROR_STOP=1 < "${file[0]}"
           done
+          file=(Task31-*.sql)
+          docker exec -i "$PG_CONTAINER" psql -U postgres -d hockey_ci -v ON_ERROR_STOP=1 < "${file[0]}"

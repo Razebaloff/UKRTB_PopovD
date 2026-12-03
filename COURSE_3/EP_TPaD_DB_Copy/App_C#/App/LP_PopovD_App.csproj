@@ -21,4 +21,9 @@
       <LogicalName>LP_PopovD_App.Assets.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Media\*.gif;Media\*.png">
+      <LogicalName>LP_PopovD_App.Media.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
 </Project>
