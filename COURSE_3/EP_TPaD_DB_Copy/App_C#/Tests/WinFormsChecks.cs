@@ -13,7 +13,7 @@ internal static class WinFormsChecks
         Application.SetCompatibleTextRenderingDefault(false);
         if(commandLine.Contains("--profile-only",StringComparer.Ordinal))
         {
-            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime()+EmbeddedSectionChecks()+RentalDetailsChecks()+MenuPhysicsChecks();
+            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime()+EmbeddedSectionChecks()+RentalDetailsChecks()+MenuPhysicsChecks()+DetailsViewportChecks();
             Console.WriteLine($"Passed: {count} profile and account UI checks.");
             return 0;
         }
@@ -206,6 +206,34 @@ internal static class WinFormsChecks
                 throw new InvalidOperationException("Rental confirmation or inventory is missing.");
         }
         return 4;
+    }
+
+    private static int DetailsViewportChecks()
+    {
+        using var host=new Form{ClientSize=new Size(1100,600),ShowInTaskbar=false};
+        using var page=new IceDetailsPage("ДЕТАЛИ ЗАКАЗА");
+        page.AddSection("ДАННЫЕ");
+        string longName=string.Join(" ",Enumerable.Repeat("Длинное описание тренировочного оборудования",7));
+        for(int i=0;i<12;i++)page.AddField("Поле "+i,i==11?longName:"Читаемое значение");
+        var action=page.AddAction("НАЗАД",false,()=>{});
+        host.Controls.Add(page);host.Show();Application.DoEvents();
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        var viewport=(Panel)typeof(IceDetailsPage).GetField("scroll",flags)!.GetValue(page)!;
+        var body=(Label)Descendants(page).OfType<Label>().Single(l=>l.Text==longName);
+        int count=0;
+        foreach(var size in new[]{new Size(1100,600),new Size(800,450),new Size(640,380)})
+        {
+            host.ClientSize=size;host.PerformLayout();Application.DoEvents();
+            viewport.ScrollControlIntoView(body);Application.DoEvents();
+            if(body.Font.Size<20||body.Height<body.Font.Height*2||body.Width>viewport.ClientSize.Width||
+                !viewport.VerticalScroll.Visible||!action.Visible||action.Height<35||
+                viewport.AutoScrollPosition.Y>=0)
+                throw new InvalidOperationException($"Details layout/scroll failed at {size}: label {body.Size}, viewport {viewport.ClientSize}, scroll {viewport.AutoScrollPosition}.");
+            using var bitmap=new Bitmap(page.Width,page.Height);
+            page.DrawToBitmap(bitmap,page.ClientRectangle);
+            count++;
+        }
+        host.Close();return count;
     }
 
     private static int MenuPhysicsChecks()

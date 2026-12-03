@@ -28,6 +28,8 @@ namespace LP_PopovD_App
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             scroll.Controls.Add(cards);Controls.Add(scroll);Controls.Add(actions);Controls.Add(heading);
             scroll.SizeChanged+=(_,_)=>ResizeCards();
+            // The body is intentionally scrollable on small displays; do not
+            // shrink the text to make every row fit at once.
         }
         private void ResizeCards()
         {

@@ -122,6 +122,7 @@ namespace LP_PopovD_App
                 var x=visible[e.RowIndex];
                 e.Value=e.ColumnIndex switch {0=>x.Id,1=>x.Date.ToString("dd.MM.yyyy"),2=>TrainingSchedule.Slots[x.Slot].Label,3=>Zones(x.Zones),4=>x.Tenant,5=>x.Status,6=>x.Price.ToString("N2"),7=>x.Login,_=>null};
             };
+            WrapFilterFields();
             content.Controls.Add(grid);
             Controls.Add(content);Controls.Add(footerInfo);Controls.Add(actions);Controls.Add(top);Controls.Add(heading);
             SizeChanged+=(_,_)=>ApplyLayout();
@@ -132,6 +133,63 @@ namespace LP_PopovD_App
                 int index=visible.FindIndex(x=>x.Id==selectedOrder.Value);
                 if(index>=0){grid.CurrentCell=grid.Rows[index].Cells[1];grid.Rows[index].Selected=true;}
             }
+        }
+        // A single ice-blue frame encloses each native editor; keep the
+        // operating-system keyboard, date picker and numeric input behavior.
+        private sealed class IceFilterFrame:Panel
+        {
+            internal Control Editor{get;}
+            internal IceFilterFrame(Control editor)
+            {
+                Editor=editor;Margin=new Padding(3);Padding=new Padding(8,3,8,3);
+                BackColor=IceDetailsPage.Surface;DoubleBuffered=true;
+                Controls.Add(editor);
+                editor.Enter+=(_,_)=>Invalidate();editor.Leave+=(_,_)=>Invalidate();
+                editor.SizeChanged+=(_,_)=>CenterEditor();
+            }
+            internal void SetFrameSize(int width,int height)
+            {Size=new Size(width,height);CenterEditor();}
+            private void CenterEditor()
+            {
+                Editor.Bounds=new Rectangle(8,Math.Max(2,(Height-Editor.Height)/2),Math.Max(1,Width-16),Editor.Height);
+            }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                base.OnPaint(e);
+                if(Width<4||Height<4)return;
+                e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using var shape=JerseyDrawing.Capsule(new RectangleF(1,1,Width-2,Height-2));
+                using var fill=new SolidBrush(Color.FromArgb(22,52,77));
+                using var pen=new Pen(Editor.ContainsFocus?Color.FromArgb(139,216,255):Color.FromArgb(82,132,167),1.4f);
+                e.Graphics.FillPath(fill,shape);e.Graphics.DrawPath(pen,shape);
+            }
+        }
+        private void WrapFilterFields()
+        {
+            top.SuspendLayout();
+            try
+            {
+                foreach(var editor in top.Controls.Cast<Control>().Where(c=>c is TextBox or ComboBox or NumericUpDown or DateTimePicker).ToArray())
+                {
+                    int position=top.Controls.GetChildIndex(editor);
+                    bool flowBreak=top.GetFlowBreak(editor);
+                    top.Controls.Remove(editor);
+                    var frame=new IceFilterFrame(editor);
+                    if(editor is TextBox edit)edit.BorderStyle=BorderStyle.None;
+                    if(editor is NumericUpDown numeric)numeric.BorderStyle=BorderStyle.None;
+                    if(editor is ComboBox choice)choice.FlatStyle=FlatStyle.Flat;
+                    if(editor is DateTimePicker date)
+                    {
+                        date.CalendarForeColor=IceDetailsPage.Ink;
+                        date.CalendarMonthBackground=IceDetailsPage.Surface;
+                        date.CalendarTitleBackColor=Color.FromArgb(24,78,112);
+                        date.CalendarTitleForeColor=IceDetailsPage.Ink;
+                    }
+                    top.Controls.Add(frame);top.Controls.SetChildIndex(frame,position);
+                    top.SetFlowBreak(frame,flowBreak);
+                }
+            }
+            finally{top.ResumeLayout(true);}
         }
         private void ToggleFilters()
         {
@@ -160,11 +218,11 @@ namespace LP_PopovD_App
                     foreach(var control in top.Controls.Cast<Control>().Concat(actions.Controls.Cast<Control>()))
                     {
                         if(control is CapsuleButton capsule){capsule.SetScale(scale*.9f);capsule.AutoSize=false;capsule.Width=(int)(Math.Max(135,control.Text.Length*8+32)*scale);capsule.Height=(int)(42*scale);}
-                        else if(control is ComboBox||control is TextBox||control is NumericUpDown||control is DateTimePicker)
+                        else if(control is IceFilterFrame frame)
                         {
-                            control.Font=interfaceFont;
-                            int w=control==search?290:control==from||control==to?148:control==slotFilter?165:control==minPrice||control==maxPrice?132:156;
-                            control.Width=(int)(w*scale);
+                            var editor=frame.Editor;editor.Font=interfaceFont;
+                            int w=editor==search?290:editor==from||editor==to?160:editor==slotFilter?175:editor==minPrice||editor==maxPrice?142:170;
+                            frame.SetFrameSize((int)(w*scale),Math.Max(editor.Height+10,(int)(39*scale)));
                         }
                     }
                     int row=(int)(46*scale);
@@ -173,7 +231,7 @@ namespace LP_PopovD_App
                     old?.Dispose();oldHeading?.Dispose();oldGrid?.Dispose();
                 }
                 heading.Height=(int)(48*scale);
-                top.Height=Math.Clamp((int)(176*scale),90,Math.Max(90,Height*40/100));
+                top.Height=Math.Clamp((int)(203*scale),90,Math.Max(90,Height*42/100));
                 actions.Height=Math.Clamp((int)(100*scale),54,Math.Max(54,Height*24/100));
                 footerInfo.Height=(int)(31*scale);
             }
