@@ -29,22 +29,33 @@ namespace LP_PopovD_App
         private readonly CheckBox[] descending=Enumerable.Range(0,3).Select(_=>new CheckBox{Text="Убыв.",AutoSize=true}).ToArray();
         private readonly Label filterHint=new(){AutoSize=true,ForeColor=Color.FromArgb(176,214,235)};
         private bool updatingFilters,updatingGrid,operationBusy;
-        private readonly FlowLayoutPanel top=new(){Dock=DockStyle.Top,Height=220,AutoScroll=true,WrapContents=true,Padding=new Padding(10)};
+        private readonly FlowLayoutPanel top=new(){Dock=DockStyle.Top,Height=180,AutoScroll=true,WrapContents=true,Padding=new Padding(16,6,16,6)};
+        private readonly Panel content=new(){Dock=DockStyle.Fill,Padding=new Padding(16,5,16,5)};
+        private readonly Label heading=new(){Dock=DockStyle.Top,Height=48,TextAlign=ContentAlignment.MiddleCenter};
+        private Font? interfaceFont,headingFont,gridFont;
+        private Button? filtersToggle;
+        private bool expandedFilters=true;
+        private float lastScale;
         private readonly DateTimePicker from=new(){Format=DateTimePickerFormat.Short,ShowCheckBox=true,Checked=false,Width=120};
         private readonly DateTimePicker to=new(){Format=DateTimePickerFormat.Short,ShowCheckBox=true,Checked=false,Width=120};
         private readonly Label summary=new(){AutoSize=true,ForeColor=Color.White};
         private readonly TextBox last=new(){Width=150,MaxLength=100,PlaceholderText="Фамилия"};
         private readonly TextBox first=new(){Width=150,MaxLength=100,PlaceholderText="Имя"};
         private readonly TextBox middle=new(){Width=150,MaxLength=100,PlaceholderText="Отчество"};
-        private readonly FlowLayoutPanel actions=new(){Dock=DockStyle.Bottom,Height=84,AutoScroll=true,WrapContents=true,Padding=new Padding(10)};
+        private readonly FlowLayoutPanel actions=new(){Dock=DockStyle.Bottom,Height=92,AutoScroll=true,WrapContents=true,Padding=new Padding(16,7,16,7)};
+        private readonly FlowLayoutPanel footerInfo=new(){Dock=DockStyle.Bottom,Height=29,WrapContents=false,Padding=new Padding(16,0,16,0)};
         internal OrdersPanel(string login, bool userOnly=false, Guid? selectedOrder=null,(HockeyActor Actor,IReadOnlyList<HockeyOrder> Orders)? initialSnapshot=null)
         {
             this.login=login; var initial=initialSnapshot??db.OrderSnapshot(login,userOnly); actor=initial.Actor; initialRole=actor.Role;
             if(userOnly && !OwnOnly) throw new InvalidOperationException("Роль изменилась. Войдите заново.");
             Text=OwnOnly?"Территория хоккея — мои заказы":actor.Role=="manager"?"Территория хоккея — обработка заказов":"Территория хоккея — администрирование заказов";
             AutoScaleMode=AutoScaleMode.None;
-            BackColor=Color.FromArgb(12,34,57); ForeColor=Color.White; Font=new Font("Segoe UI",10);
-            top.Controls.Add(new Label{AutoSize=true,Text=OwnOnly?"МОИ ЗАКАЗЫ  ·  "+actor.Login+"  ·  Только ваши бронирования":actor.Login+" · "+RoleLabel(actor.Role)+" · "+actor.Email,Padding=new Padding(0,6,8,0)});
+            BackColor=IceDetailsPage.Background;ForeColor=IceDetailsPage.Ink;
+            DoubleBuffered=true;Padding=new Padding(8,3,8,6);
+            heading.Text=OwnOnly?"МОИ ЗАКАЗЫ":actor.Role=="manager"?"ОБРАБОТКА ЗАКАЗОВ":"ВСЕ ЗАКАЗЫ";
+            heading.ForeColor=IceDetailsPage.Ink;
+            top.BackColor=IceDetailsPage.Surface;actions.BackColor=IceDetailsPage.Background;footerInfo.BackColor=IceDetailsPage.Background;
+            top.Controls.Add(new Label{AutoSize=true,Text="ФИЛЬТРЫ  ·  "+actor.Login+"  ·  "+RoleLabel(actor.Role),Padding=new Padding(0,6,8,0),ForeColor=IceDetailsPage.Muted});
             if(OwnOnly) search.PlaceholderText="Дата / время / зона / статус / цена";
             top.SetFlowBreak(top.Controls[top.Controls.Count-1],true);
             status.Items.AddRange(new object[]{"Все статусы","Новый","Подтверждён","Отменён","Получен"}); status.SelectedIndex=0;
@@ -69,12 +80,30 @@ namespace LP_PopovD_App
             minPrice.ValueChanged+=(_,_)=>Filter();maxPrice.ValueChanged+=(_,_)=>Filter();
             foreach(var field in sortFields)field.SelectedIndexChanged+=(_,_)=>Filter();
             foreach(var direction in descending)direction.CheckedChanged+=(_,_)=>Filter();
-            grid.BackgroundColor=Color.FromArgb(226,242,251); grid.BorderStyle=BorderStyle.None;
-            grid.EnableHeadersVisualStyles=false;grid.ColumnHeadersDefaultCellStyle.BackColor=Color.FromArgb(26,87,123);grid.ColumnHeadersDefaultCellStyle.ForeColor=Color.White;
-            grid.DefaultCellStyle.ForeColor=Color.FromArgb(12,34,57);
+            grid.BackgroundColor=IceDetailsPage.Background;grid.BorderStyle=BorderStyle.None;
+            grid.EnableHeadersVisualStyles=false;
+            grid.ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None;
+            grid.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal;
+            grid.GridColor=Color.FromArgb(48,81,104);
+            grid.ColumnHeadersDefaultCellStyle.BackColor=Color.FromArgb(24,78,112);
+            grid.ColumnHeadersDefaultCellStyle.ForeColor=IceDetailsPage.Ink;
+            grid.ColumnHeadersDefaultCellStyle.SelectionBackColor=Color.FromArgb(24,78,112);
+            grid.DefaultCellStyle.BackColor=IceDetailsPage.Surface;
+            grid.DefaultCellStyle.ForeColor=IceDetailsPage.Ink;
+            grid.DefaultCellStyle.SelectionBackColor=Color.FromArgb(34,94,132);
+            grid.DefaultCellStyle.SelectionForeColor=Color.White;
+            grid.DefaultCellStyle.Padding=new Padding(7,3,7,3);
+            grid.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(18,47,70);
+            grid.RowTemplate.Height=42;
+            grid.ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            grid.ColumnHeadersHeight=42;
+            grid.CellPainting+=PaintStatusCell;
             foreach(var name in new[]{"ID","Дата","Время","Зоны","Арендатор","Статус","Цена, ₽","Логин"})
             {var i=grid.Columns.Add(name,name);grid.Columns[i].SortMode=DataGridViewColumnSortMode.NotSortable;}
-            grid.Columns[0].FillWeight=150;
+            grid.Columns[0].FillWeight=85;
+            grid.Columns[1].FillWeight=95;grid.Columns[2].FillWeight=105;grid.Columns[3].FillWeight=85;
+            grid.Columns[4].FillWeight=145;grid.Columns[5].FillWeight=105;grid.Columns[6].FillWeight=95;
+            if(OwnOnly)grid.Columns[0].Visible=false;
             viewButton=AsyncButton("Детали заказа",ViewOrder);actions.Controls.Add(viewButton);
             grid.CellDoubleClick+=async (_,e)=>{if(e.RowIndex>=0)await RunOperation(ViewOrder);};
             if(initialRole=="manager"){confirmButton=AsyncButton("Подтвердить заказ",()=>Change("confirm"));actions.Controls.Add(confirmButton);}
@@ -83,23 +112,93 @@ namespace LP_PopovD_App
             if(initialRole=="administrator"){deleteButton=AsyncButton("Удалить отменённый",()=>Change("delete"));actions.Controls.Add(deleteButton);}
             actions.Controls.Add(AsyncButton("Excel (.xlsx)",()=>Export(false)));
             actions.Controls.Add(AsyncButton("PDF (.pdf)",()=>Export(true)));
-            actions.Controls.Add(summary);
+            filtersToggle=Button("Свернуть фильтры",ToggleFilters);actions.Controls.Add(filtersToggle);
+            footerInfo.Controls.Add(summary);footerInfo.Controls.Add(hint);
             if(OwnOnly)grid.Columns[7].Visible=false;
-            actions.Controls.Add(hint);grid.SelectionChanged+=(_,_)=>UpdateActions();
+            grid.SelectionChanged+=(_,_)=>UpdateActions();
             grid.VirtualMode=true;
             grid.CellValueNeeded+=(_,e)=>{
                 if(e.RowIndex<0||e.RowIndex>=visible.Count)return;
                 var x=visible[e.RowIndex];
                 e.Value=e.ColumnIndex switch {0=>x.Id,1=>x.Date.ToString("dd.MM.yyyy"),2=>TrainingSchedule.Slots[x.Slot].Label,3=>Zones(x.Zones),4=>x.Tenant,5=>x.Status,6=>x.Price.ToString("N2"),7=>x.Login,_=>null};
             };
-            Controls.Add(grid);Controls.Add(actions);Controls.Add(top);
-            SizeChanged+=(_,_)=>{top.Height=Math.Clamp(Height*42/100,100,220);actions.Height=Math.Clamp(Height*19/100,65,112);};
+            content.Controls.Add(grid);
+            Controls.Add(content);Controls.Add(footerInfo);Controls.Add(actions);Controls.Add(top);Controls.Add(heading);
+            SizeChanged+=(_,_)=>ApplyLayout();
+            ApplyLayout();
             orders=initial.Orders;Filter();
             if(selectedOrder.HasValue)
             {
                 int index=visible.FindIndex(x=>x.Id==selectedOrder.Value);
-                if(index>=0){grid.CurrentCell=grid.Rows[index].Cells[0];grid.Rows[index].Selected=true;}
+                if(index>=0){grid.CurrentCell=grid.Rows[index].Cells[1];grid.Rows[index].Selected=true;}
             }
+        }
+        private void ToggleFilters()
+        {
+            expandedFilters=!expandedFilters;
+            top.Visible=expandedFilters;
+            if(filtersToggle!=null)filtersToggle.Text=expandedFilters?"Свернуть фильтры":"Показать фильтры";
+            PerformLayout();
+        }
+        private void ApplyLayout()
+        {
+            if(Width<100||Height<100)return;
+            float scale=Math.Clamp(Width/1250f,.85f,1.65f);
+            SuspendLayout();top.SuspendLayout();actions.SuspendLayout();
+            try
+            {
+                if(Math.Abs(lastScale-scale)>.025f)
+                {
+                    lastScale=scale;
+                    var old=interfaceFont;var oldHeading=headingFont;var oldGrid=gridFont;
+                    interfaceFont=new Font(RinkTypography.FamilyName,Math.Max(15,17*scale),GraphicsUnit.Pixel);
+                    headingFont=new Font(RinkTypography.FamilyName,Math.Max(24,30*scale),FontStyle.Bold,GraphicsUnit.Pixel);
+                    gridFont=new Font(RinkTypography.FamilyName,Math.Max(15,18*scale),GraphicsUnit.Pixel);
+                    Font=interfaceFont;heading.Font=headingFont;grid.Font=gridFont;
+                    grid.ColumnHeadersDefaultCellStyle.Font=interfaceFont;
+                    grid.DefaultCellStyle.Font=gridFont;
+                    foreach(var control in top.Controls.Cast<Control>().Concat(actions.Controls.Cast<Control>()))
+                    {
+                        if(control is CapsuleButton capsule){capsule.SetScale(scale*.9f);capsule.AutoSize=false;capsule.Width=(int)(Math.Max(135,control.Text.Length*8+32)*scale);capsule.Height=(int)(42*scale);}
+                        else if(control is ComboBox||control is TextBox||control is NumericUpDown||control is DateTimePicker)
+                        {
+                            control.Font=interfaceFont;
+                            int w=control==search?290:control==from||control==to?148:control==slotFilter?165:control==minPrice||control==maxPrice?132:156;
+                            control.Width=(int)(w*scale);
+                        }
+                    }
+                    int row=(int)(46*scale);
+                    grid.RowTemplate.Height=row;grid.ColumnHeadersHeight=row;
+                    // Virtual rows use the shared template; do not materialize every order on resize.
+                    old?.Dispose();oldHeading?.Dispose();oldGrid?.Dispose();
+                }
+                heading.Height=(int)(48*scale);
+                top.Height=Math.Clamp((int)(176*scale),90,Math.Max(90,Height*40/100));
+                actions.Height=Math.Clamp((int)(100*scale),54,Math.Max(54,Height*24/100));
+                footerInfo.Height=(int)(31*scale);
+            }
+            finally{top.ResumeLayout(true);actions.ResumeLayout(true);ResumeLayout(true);}
+        }
+        private void PaintStatusCell(object? sender,DataGridViewCellPaintingEventArgs e)
+        {
+            if(e.RowIndex<0||e.ColumnIndex!=5||e.Graphics==null)return;
+            e.PaintBackground(e.ClipBounds,true);
+            string value=e.FormattedValue?.ToString()??"";
+            Color color=value switch{"Подтверждён"=>Color.FromArgb(30,112,105),"Отменён"=>Color.FromArgb(119,56,70),"Новый"=>Color.FromArgb(112,82,42),_=>Color.FromArgb(60,82,101)};
+            var r=Rectangle.Inflate(e.CellBounds,-5,-7);
+            if(r.Width>4&&r.Height>4)
+            {
+                var old=e.Graphics.SmoothingMode;e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using var shape=JerseyDrawing.Capsule(r);using var brush=new SolidBrush(color);
+                e.Graphics.FillPath(brush,shape);e.Graphics.SmoothingMode=old;
+                TextRenderer.DrawText(e.Graphics,value,grid.Font,r,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
+            }
+            e.Handled=true;
+        }
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if(disposing){interfaceFont?.Dispose();headingFont?.Dispose();gridFont?.Dispose();}
         }
         private static string RoleLabel(string role)=>role switch{"administrator"=>"Администратор","manager"=>"Менеджер",_=>"Пользователь"};
         private Button Button(string title,Action act)
@@ -181,7 +280,7 @@ namespace LP_PopovD_App
             if(selected.HasValue)
             {
                 int index=visible.FindIndex(x=>x.Id==selected.Value);
-                if(index>=0){grid.CurrentCell=grid.Rows[index].Cells[0];grid.Rows[index].Selected=true;}
+                if(index>=0){grid.CurrentCell=grid.Rows[index].Cells[1];grid.Rows[index].Selected=true;}
             }
             summary.Text=visible.Count==0?"По заданным условиям заказов не найдено.":$"Записей: {visible.Count} · сумма: {visible.Sum(x=>x.Price):N2} ₽";
             UpdateActions();
@@ -202,30 +301,27 @@ namespace LP_PopovD_App
             var x=await RefreshSelected();
             if(IsDisposed||Disposing)return;
             if(detailsPanel!=null){Controls.Remove(detailsPanel);detailsPanel.Dispose();}
-            var dialog=new Panel{Dock=DockStyle.Fill,BackColor=BackColor,ForeColor=ForeColor,Font=Font};
-            var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(16),ColumnCount=2,RowCount=10};
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,155));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            for(int i=0;i<9;i++)layout.RowStyles.Add(new RowStyle(SizeType.Percent,100f/9));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,46));
-            void Field(int row,string label,string value)
-            {
-                layout.Controls.Add(new Label{Text=label,AutoSize=true,Anchor=AnchorStyles.Left},0,row);
-                layout.Controls.Add(new TextBox{Text=value,ReadOnly=true,Dock=DockStyle.Fill,AccessibleName=label,BackColor=Color.FromArgb(226,242,251),ForeColor=Color.FromArgb(12,34,57)},1,row);
-            }
-            Field(0,"ID заказа",x.Id.ToString());Field(1,"Дата",x.Date.ToString("dd.MM.yyyy"));
-            Field(2,"Время",TrainingSchedule.Slots[x.Slot].Label);Field(3,"Зоны",Zones(x.Zones));
-            Field(4,"Арендатор",x.Tenant);Field(5,"Статус",x.Status);
-            Field(6,"Стоимость, ₽",x.Price.ToString("N2"));Field(7,"Логин",x.Login);
-            Field(8,"Оплата","Не предусмотрена учебной версией");
-            var close=Button("К СПИСКУ ЗАКАЗОВ",()=>
+            var dialog=new IceDetailsPage("ДЕТАЛИ ЗАКАЗА");
+            dialog.AddSection("БРОНИРОВАНИЕ");
+            dialog.AddField("Дата",x.Date.ToString("dd.MM.yyyy"));
+            dialog.AddField("Время",TrainingSchedule.Slots[x.Slot].Label+"  ·  60 минут");
+            dialog.AddField("Тренировочная зона",Zones(x.Zones));
+            dialog.AddField("Статус",x.Status);
+            dialog.AddSection("АРЕНДАТОР И СТОИМОСТЬ");
+            dialog.AddField("Арендатор",x.Tenant);
+            dialog.AddField("Стоимость",x.Price.ToString("N2")+" ₽");
+            dialog.AddField("Оплата","Не предусмотрена учебной версией");
+            dialog.AddSection("РЕКВИЗИТЫ");
+            dialog.AddField("ID заказа",x.Id.ToString());
+            dialog.AddField("Логин",x.Login);
+            dialog.AddAction("К СПИСКУ ЗАКАЗОВ",false,()=>
             {
                 Controls.Remove(dialog);detailsPanel=null;dialog.Dispose();
-                top.Visible=grid.Visible=actions.Visible=true;grid.Focus();
+                heading.Visible=content.Visible=actions.Visible=footerInfo.Visible=true;top.Visible=expandedFilters;grid.Focus();
             });
-            layout.Controls.Add(close,1,9);dialog.Controls.Add(layout);
-            top.Visible=grid.Visible=actions.Visible=false;
-            detailsPanel=dialog;Controls.Add(dialog);dialog.BringToFront();close.Focus();
+            dialog.Visible=false;detailsPanel=dialog;Controls.Add(dialog);
+            heading.Visible=content.Visible=top.Visible=actions.Visible=footerInfo.Visible=false;
+            dialog.Visible=true;dialog.BringToFront();
         }
         private async Task Change(string action)
         {

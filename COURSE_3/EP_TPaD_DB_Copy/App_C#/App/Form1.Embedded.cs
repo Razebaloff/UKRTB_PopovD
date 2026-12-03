@@ -35,7 +35,7 @@ namespace LP_PopovD_App
         private static bool IsEmbeddedScreen(AppScreen target)=>target is AppScreen.PasswordChange or AppScreen.VerifyContact or AppScreen.Orders;
         private void LayoutEmbeddedSection()
         {
-            if(embeddedSection!=null)embeddedSection.Bounds=ToPixels(screen==AppScreen.Orders?new RectangleF(48,185,1504,515):new RectangleF(260,188,1080,505));
+            if(embeddedSection!=null)embeddedSection.Bounds=ToPixels(screen==AppScreen.Orders?new RectangleF(48,145,1504,555):new RectangleF(260,188,1080,505));
         }
         private void ClearEmbeddedSection()
         {

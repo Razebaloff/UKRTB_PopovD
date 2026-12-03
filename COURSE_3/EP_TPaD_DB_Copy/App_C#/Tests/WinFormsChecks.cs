@@ -200,7 +200,9 @@ internal static class WinFormsChecks
             var labels=Descendants(dialog).OfType<Label>().Select(l=>l.Text).ToArray();
             bool first=labels.Any(x=>x.Contains("4 × 6 м")),second=labels.Any(x=>x.Contains("4 × 10 м"));
             if(first!=((zone&1)!=0)||second!=((zone&2)!=0))throw new InvalidOperationException("Incorrect rental zone dimensions.");
-            if(Descendants(dialog).OfType<ListView>().Single().Items.Count!=11||!Descendants(dialog).OfType<Button>().Any(b=>b.Text=="ПОДТВЕРДИТЬ БРОНЬ"))
+            if(!Descendants(dialog).OfType<IceDetailsPage>().Single().HasScrollableContent||
+                !stock.All(item=>labels.Any(label=>label.Contains(item.Name)&&label.Contains(item.Count+" шт.")))||
+                !Descendants(dialog).OfType<Button>().Any(b=>b.Text=="ПОДТВЕРДИТЬ БРОНЬ"))
                 throw new InvalidOperationException("Rental confirmation or inventory is missing.");
         }
         return 4;

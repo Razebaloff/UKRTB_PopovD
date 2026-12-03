@@ -54,12 +54,13 @@ namespace LP_PopovD_App
             {
                 layout.Controls.Add(content, 1, 1);
                 host.Controls.Add(layout);
-                Controls.Add(host);
-                foreach (var item in previousEnabled) { item.Control.Enabled = false; item.Control.Visible = false; }
-                host.BringToFront();
-                AcceptButton = null;
+                // Prepare the entire embedded page before replacing the visible screen.
+                host.Visible=false;Controls.Add(host);
                 IceControlTheme.Apply(content);
-                content.Show();
+                content.Show();host.PerformLayout();content.PerformLayout();
+                foreach (var item in previousEnabled) { item.Control.Enabled = false; item.Control.Visible = false; }
+                host.BringToFront();host.Visible=true;
+                AcceptButton = null;
                 content.SelectNextControl(null, true, true, true, true);
                 return await completion.Task;
             }
