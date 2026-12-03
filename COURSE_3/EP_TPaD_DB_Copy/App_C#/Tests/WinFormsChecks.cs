@@ -13,7 +13,7 @@ internal static class WinFormsChecks
         Application.SetCompatibleTextRenderingDefault(false);
         if(commandLine.Contains("--profile-only",StringComparer.Ordinal))
         {
-            int count=ProfileEditState()+AccountSelectorVisuals();
+            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime();
             Console.WriteLine($"Passed: {count} profile and account UI checks.");
             return 0;
         }
@@ -185,6 +185,50 @@ internal static class WinFormsChecks
         if(back.Top-reach<=panel.Bottom || back.Top-reach<=save.Bottom || back.Bottom+reach>800)
             throw new InvalidOperationException("Profile back cracks overlap contents or canvas edge.");
         return 15;
+    }
+
+    private static int AccountSelectorPopupLifetime()
+    {
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        using var host=new Form{ClientSize=new Size(780,480),ShowInTaskbar=false,StartPosition=FormStartPosition.CenterScreen};
+        using var picker=new DeviceAccountSelector{Bounds=new Rectangle(80,60,590,66)};
+        var accounts=new[]{new SavedDeviceAccount(1,"user"){Role="user"},
+            new SavedDeviceAccount(2,"manager"){Role="manager"},new SavedDeviceAccount(3,"admin"){Role="administrator"}};
+        host.Controls.Add(picker);host.Show();Application.DoEvents();
+        picker.LoadAccounts(accounts,1);
+        var type=typeof(DeviceAccountSelector);
+        var open=type.GetMethod("OpenPopup",flags)!;var close=type.GetMethod("ClosePopup",flags)!;
+        var popupField=type.GetField("popup",flags)!;
+        var listField=type.GetField("popupList",flags)!;
+        int count=0;
+        ToolStripDropDown? first=null;
+        for(int i=0;i<20;i++)
+        {
+            open.Invoke(picker,null);
+            var drop=(ToolStripDropDown)popupField.GetValue(picker)!;
+            var list=(ListBox)listField.GetValue(picker)!;
+            first??=drop;
+            if(!ReferenceEquals(first,drop)||drop.IsDisposed||!drop.Visible||list.IsDisposed)
+                throw new InvalidOperationException("Popup must be live and reused.");
+            switch(i%5)
+            {
+                case 0: close.Invoke(picker,null);break;
+                case 1: drop.Close(ToolStripDropDownCloseReason.AppClicked);break;
+                case 2: picker.LoadAccounts(accounts,1);break;
+                case 3: picker.Visible=false;picker.Visible=true;break;
+                case 4: picker.Enabled=false;picker.Enabled=true;break;
+            }
+            Application.DoEvents();
+            if(drop.IsDisposed||drop.Visible||list.IsDisposed)
+                throw new InvalidOperationException("Closing a popup must not dispose its controls.");
+            count++;
+        }
+        open.Invoke(picker,null);
+        var final=(ToolStripDropDown)popupField.GetValue(picker)!;
+        picker.Dispose();Application.DoEvents();
+        if(!final.IsDisposed)throw new InvalidOperationException("Selector must dispose the owned popup.");
+        host.Close();
+        return count+1;
     }
 
     private static int AccountSelectorVisuals()

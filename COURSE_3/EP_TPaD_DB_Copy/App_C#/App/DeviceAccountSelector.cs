@@ -10,7 +10,13 @@ namespace LP_PopovD_App
         private int index=-1;
         private long? current;
         private Font? nameFont,roleFont;
+        // Keep the drop-down and hosted ListBox alive for the lifetime of the selector.
+        // Closed fires inside WinForms' native close sequence, not after it.
         private ToolStripDropDown? popup;
+        private ListBox? popupList;
+        private ToolStripControlHost? popupHost;
+        private bool closingPopup,disposingPopup;
+        private bool PopupVisible=>popup is { IsDisposed:false, Visible:true };
         private sealed class SeamlessRenderer:ToolStripProfessionalRenderer
         {
             internal SeamlessRenderer(){RoundedEdges=false;}
@@ -83,7 +89,7 @@ namespace LP_PopovD_App
             DrawIdentity(g,Rectangle.Round(r),SelectedAccount,true,false);
             float x=Width-22,y=Height/2f;
             using var arrow=new Pen(Color.FromArgb(206,225,237),2){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
-            g.DrawLines(arrow,popup?.Visible==true?new[]{new PointF(x-5,y+3),new PointF(x,y-2),new PointF(x+5,y+3)}:new[]{new PointF(x-5,y-3),new PointF(x,y+2),new PointF(x+5,y-3)});
+            g.DrawLines(arrow,PopupVisible?new[]{new PointF(x-5,y+3),new PointF(x,y-2),new PointF(x+5,y+3)}:new[]{new PointF(x-5,y-3),new PointF(x,y+2),new PointF(x+5,y-3)});
         }
         private void DrawIdentity(Graphics g,Rectangle row,SavedDeviceAccount? a,bool collapsed,bool highlighted)
         {
@@ -110,33 +116,96 @@ namespace LP_PopovD_App
                 g.DrawLines(pen,new[]{new PointF(x-5,y),new PointF(x-1,y+4),new PointF(x+7,y-5)});
             }
         }
+        private void EnsurePopup()
+        {
+            if(popup is {IsDisposed:false})return;
+            var list=new ListBox{BorderStyle=BorderStyle.None,DrawMode=DrawMode.OwnerDrawFixed,
+                IntegralHeight=false,BackColor=Color.FromArgb(24,46,70),ForeColor=Color.White};
+            list.DrawItem+=(_,e)=>
+            {
+                e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+                using var brush=new SolidBrush(list.BackColor);e.Graphics.FillRectangle(brush,e.Bounds);
+                if(e.Index>=0&&e.Index<list.Items.Count&&list.Items[e.Index] is SavedDeviceAccount account)
+                    DrawIdentity(e.Graphics,e.Bounds,account,false,(e.State&DrawItemState.Selected)!=0);
+            };
+            void Commit()
+            {
+                if(disposingPopup||list.IsDisposed||list.SelectedItem is not SavedDeviceAccount selected)return;
+                // Close does not dispose the hosted HWND while its event is executing.
+                ClosePopup();
+                SelectIndex(Array.FindIndex(entries,a=>a.Id==selected.Id));
+                if(!IsDisposed&&!Disposing&&CanFocus)Focus();
+            }
+            list.MouseClick+=(_,e)=>
+            {
+                int hit=list.IndexFromPoint(e.Location);
+                if(hit>=0){list.SelectedIndex=hit;Commit();}
+            };
+            list.KeyDown+=(_,e)=>
+            {
+                if(e.KeyCode==Keys.Enter){e.Handled=e.SuppressKeyPress=true;Commit();}
+                else if(e.KeyCode==Keys.Escape)
+                {
+                    e.Handled=e.SuppressKeyPress=true;ClosePopup();
+                    if(!IsDisposed&&!Disposing&&CanFocus)Focus();
+                }
+            };
+            var host=new ToolStripControlHost(list){AutoSize=false,Margin=Padding.Empty,Padding=Padding.Empty};
+            var drop=new ToolStripDropDown{AutoSize=false,Padding=new Padding(6),BackColor=list.BackColor,
+                Margin=Padding.Empty,DropShadowEnabled=true,Renderer=new SeamlessRenderer()};
+            drop.Items.Add(host);
+            // Do not call Dispose (including on the hosted control) in Closed:
+            // ToolStripDropDown continues accessing its state after this event.
+            drop.Closed+=(_,_)=>{if(!IsDisposed&&!Disposing&&!disposingPopup)Invalidate();};
+            popup=drop;popupList=list;popupHost=host;
+        }
+
         private void OpenPopup()
         {
-            if(!Enabled||entries.Length==0)return;
-            if(popup?.Visible==true){ClosePopup();return;}
+            if(disposingPopup||IsDisposed||Disposing||closingPopup||!Enabled||!Visible||
+                !IsHandleCreated||entries.Length==0)return;
+            if(PopupVisible){ClosePopup();return;}
+            EnsurePopup();
+            var drop=popup!;var list=popupList!;var host=popupHost!;
             int h=Math.Max(40,Height-4);
-            var list=new ListBox{BorderStyle=BorderStyle.None,DrawMode=DrawMode.OwnerDrawFixed,ItemHeight=h,
-                IntegralHeight=false,BackColor=Color.FromArgb(24,46,70),ForeColor=Color.White,
-                Size=new Size(Math.Max(100,Width-12),h*Math.Min(8,entries.Length))};
-            foreach(var a in entries)list.Items.Add(a);
-            list.SelectedIndex=index;
-            list.DrawItem+=(_,e)=>{e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-                // Fill only the row: Clear on a clipped list HWND is not reliable.
-                using var b=new SolidBrush(list.BackColor);e.Graphics.FillRectangle(b,e.Bounds);
-                if(e.Index>=0&&e.Index<entries.Length)DrawIdentity(e.Graphics,e.Bounds,entries[e.Index],false,(e.State&DrawItemState.Selected)!=0);};
-            void Commit(){int selected=list.SelectedIndex;ClosePopup();SelectIndex(selected);Focus();}
-            list.MouseClick+=(_,e)=>{if(list.IndexFromPoint(e.Location)>=0)Commit();};
-            list.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter){e.Handled=e.SuppressKeyPress=true;Commit();}else if(e.KeyCode==Keys.Escape){ClosePopup();Focus();}};
-            var host=new ToolStripControlHost(list){AutoSize=false,Margin=Padding.Empty,Padding=Padding.Empty,Size=list.Size};
-            var drop=new ToolStripDropDown{AutoSize=false,Padding=new Padding(6),BackColor=list.BackColor,
-                Margin=Padding.Empty,Size=new Size(Width,list.Height+12),DropShadowEnabled=true,Renderer=new SeamlessRenderer()};
-            drop.Items.Add(host);
-            using(var outline=Rounded(new RectangleF(0,0,drop.Width,drop.Height),12))drop.Region=new Region(outline);
-            popup=drop;
-            drop.Closed+=(_,_)=>{if(ReferenceEquals(popup,drop))popup=null;Invalidate();drop.Dispose();};
-            drop.Show(this,new Point(0,Height+3));list.Focus();Invalidate();
+            var working=Screen.FromControl(this).WorkingArea;
+            int width=Math.Max(100,Math.Min(Width,working.Width));
+            int rows=Math.Max(1,Math.Min(Math.Min(8,entries.Length),(working.Height-12)/h));
+            list.BeginUpdate();
+            try
+            {
+                list.Items.Clear();
+                foreach(var account in entries)list.Items.Add(account);
+                list.ItemHeight=h;list.SelectedIndex=index;
+                list.Size=new Size(Math.Max(1,width-12),h*rows);
+                host.Size=list.Size;
+                drop.Size=new Size(width,list.Height+12);
+                using var outline=Rounded(new RectangleF(0,0,drop.Width,drop.Height),12);
+                var oldRegion=drop.Region;drop.Region=new Region(outline);oldRegion?.Dispose();
+            }
+            finally{list.EndUpdate();}
+            var point=PointToScreen(new Point(0,Height+3));
+            if(point.Y+drop.Height>working.Bottom)point.Y=PointToScreen(Point.Empty).Y-drop.Height-3;
+            point.X=Math.Clamp(point.X,working.Left,Math.Max(working.Left,working.Right-drop.Width));
+            point.Y=Math.Clamp(point.Y,working.Top,Math.Max(working.Top,working.Bottom-drop.Height));
+            drop.Show(point);
+            if(PopupVisible&&!list.IsDisposed)list.Focus();
+            Invalidate();
         }
-        private void ClosePopup(){var p=popup;popup=null;if(p!=null){if(p.Visible)p.Close();else p.Dispose();}Invalidate();}
+
+        private void ClosePopup()
+        {
+            if(closingPopup)return;
+            var drop=popup;
+            if(drop is not {IsDisposed:false,Visible:true})return;
+            closingPopup=true;
+            try{drop.Close();}
+            finally
+            {
+                closingPopup=false;
+                if(!IsDisposed&&!Disposing&&!disposingPopup)Invalidate();
+            }
+        }
         protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(e.Button==MouseButtons.Left){Focus();OpenPopup();}}
         protected override bool IsInputKey(Keys keyData)=>keyData is Keys.Up or Keys.Down or Keys.Enter or Keys.Space||base.IsInputKey(keyData);
         protected override void OnKeyDown(KeyEventArgs e)
@@ -148,6 +217,22 @@ namespace LP_PopovD_App
         protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
         protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
         protected override void OnVisibleChanged(EventArgs e){base.OnVisibleChanged(e);if(!Visible)ClosePopup();}
-        protected override void Dispose(bool disposing){if(disposing){ClosePopup();nameFont?.Dispose();roleFont?.Dispose();}base.Dispose(disposing);}
+        protected override void OnEnabledChanged(EventArgs e){base.OnEnabledChanged(e);if(!Enabled)ClosePopup();}
+        protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);ClosePopup();}
+        protected override void OnHandleDestroyed(EventArgs e){ClosePopup();base.OnHandleDestroyed(e);}
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing&&!disposingPopup)
+            {
+                disposingPopup=true;
+                ClosePopup();
+                var drop=popup;
+                popup=null;popupList=null;popupHost=null;
+                // Only the owner releases the popup, after Close has returned.
+                drop?.Dispose();
+                nameFont?.Dispose();roleFont?.Dispose();nameFont=roleFont=null;
+            }
+            base.Dispose(disposing);
+        }
     }
 }
