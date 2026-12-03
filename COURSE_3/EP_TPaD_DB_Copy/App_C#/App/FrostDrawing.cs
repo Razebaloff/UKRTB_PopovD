@@ -47,7 +47,7 @@ namespace LP_PopovD_App
                     item.invalidate();
                 }
             }
-            int effectFrame = (int)(Seconds * 30);
+            int effectFrame = (int)(Seconds * 60);
             if (effectFrame != lastEffectFrame)
             {
                 lastEffectFrame = effectFrame;

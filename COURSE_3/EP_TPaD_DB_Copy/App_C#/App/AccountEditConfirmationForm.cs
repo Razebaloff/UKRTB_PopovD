@@ -40,6 +40,7 @@ namespace LP_PopovD_App
             var cancel=new Button{Text="ОТМЕНА",DialogResult=DialogResult.Cancel};
             foreach(var b in new[]{cancel,next}){b.Dock=DockStyle.Fill;b.FlatStyle=FlatStyle.Flat;b.BackColor=Color.FromArgb(26,94,137);b.ForeColor=ForeColor;}
             layout.Controls.Add(cancel,0,3);layout.Controls.Add(next,1,3);Controls.Add(layout);
+            cancel.Click+=(_,_)=>{if(!busy){DialogResult=DialogResult.Cancel;Close();}};
             CancelButton=cancel;AcceptButton=next;next.Click+=async (_,_)=>await ProceedAsync();
         }
         private void ClearCode()

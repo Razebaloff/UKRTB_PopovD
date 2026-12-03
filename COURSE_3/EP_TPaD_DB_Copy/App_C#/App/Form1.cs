@@ -75,7 +75,7 @@ namespace LP_PopovD_App
             _ => AppScreen.Entry
         };
 
-        private bool Busy => EmbeddedBusy || loading || preparingAction || successPreparing || stickAnimation.Active || transitionFrom != null || loginSuccess != null || verificationReveal != null;
+        private bool Busy => activeInternalForm != null || EmbeddedBusy || loading || preparingAction || successPreparing || stickAnimation.Active || transitionFrom != null || loginSuccess != null || verificationReveal != null;
         private SceneSurfaceKey CurrentKey => new(screen,
             screen == AppScreen.Login ? loginFlow.CodeRequested :
             screen == AppScreen.Registration && accounts.RegistrationCodeRequested);
@@ -312,6 +312,7 @@ namespace LP_PopovD_App
                 return;
             }
             PaintScene(e.Graphics, ClientRectangle);
+            if (screen == AppScreen.Menu && !loading) DrawMenuPuck(e.Graphics);
             // Трещины являются частью льда под шайбами, а не содержимым
             // круглых HWND: родительская сцена рисует их за границами кнопки.
             if (screen == AppScreen.Entry && !loading)
@@ -489,13 +490,13 @@ namespace LP_PopovD_App
             ClearProfileSections();
         }
 
-        private void OpenAccounts()
+        private async void OpenAccounts()
         {
             try
             {
                 if (!IsAdministrator || string.IsNullOrWhiteSpace(authenticatedLogin)) throw new InvalidOperationException("Нет доступа.");
                 using var dialog = new RolesForm(authenticatedLogin);
-                dialog.ShowDialog(this);
+                await ShowInternalFormAsync(dialog);
             }
             catch (Exception error) { MessageBox.Show(this, HockeyRepository.Error(error), "Учётные записи", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             finally { ShowScreenControls(); Invalidate(true); }
@@ -538,7 +539,9 @@ namespace LP_PopovD_App
         {
             if (IsDisposed || Disposing || !shown || !Visible || WindowState == FormWindowState.Minimized || Busy) return;
             if (screen == AppScreen.Schedule) { scheduleBoard.RefreshTime(); return; }
-            if (titleGlow != null) Invalidate(titleGlow.Bounds, invalidateChildren: false);
+            if (screen == AppScreen.Menu) AdvanceMenuPuck(seconds);
+            int glowFrame = (int)(seconds * 30);
+            if (titleGlow != null && glowFrame != lastMenuGlowFrame) { lastMenuGlowFrame = glowFrame; Invalidate(titleGlow.Bounds, invalidateChildren: false); }
         }
 
         internal void PaintScene(Graphics graphics, Rectangle sourceBounds, bool withoutSticks = false)
@@ -742,6 +745,7 @@ namespace LP_PopovD_App
             ShowProfileSections();
             if(embeddedSection!=null)embeddedSection.Visible=IsEmbeddedScreen(screen);
             backButton.BringToFront();
+            internalFormHost?.BringToFront();
             ConfigureTabNavigation();
             // Enter на кнопке вызывает именно выбранную Tab кнопку.
             // В формах авторизации Enter в TextBox выполняет Submit.
@@ -1282,7 +1286,7 @@ namespace LP_PopovD_App
                             (string.IsNullOrWhiteSpace(actor.Last) || string.IsNullOrWhiteSpace(actor.First)))
                         {
                             using var profile = new UserProfileForm(actor.Login, actor.Role, required: true, initialActor: actor);
-                            if (profile.ShowDialog(this) != DialogResult.OK)
+                            if (await ShowInternalFormAsync(profile) != DialogResult.OK)
                                 throw new InvalidOperationException("Для входа заполните служебный профиль. Запросите код заново.");
                         }
                         if(cache!=surfaces||IsDisposed||Disposing)return;
@@ -1521,6 +1525,7 @@ namespace LP_PopovD_App
         {
             if (e.KeyCode == Keys.Escape)
             {
+                if (activeInternalForm != null) { activeInternalForm.Close(); e.Handled = e.SuppressKeyPress = true; return; }
                 if (preparingAction) { e.Handled = e.SuppressKeyPress = true; return; }
                 if (screen==AppScreen.Menu&&profileButton.CollapseFromEscape())
                 {e.Handled=e.SuppressKeyPress=true;return;}

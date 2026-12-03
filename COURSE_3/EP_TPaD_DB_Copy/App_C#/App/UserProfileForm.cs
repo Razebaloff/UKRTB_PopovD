@@ -46,7 +46,7 @@ namespace LP_PopovD_App
                 {
                     await Task.Run(()=>db.Profile(login,l,f,m,expectedRole,p));
                     saving=false;
-                    if(!IsDisposed&&!Disposing)DialogResult=DialogResult.OK;
+                    if(!IsDisposed&&!Disposing){DialogResult=DialogResult.OK;Close();}
                 }
                 catch(Exception error){if(!IsDisposed&&!Disposing)MessageBox.Show(this,HockeyRepository.Error(error),"Профиль",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
                 finally
@@ -55,6 +55,7 @@ namespace LP_PopovD_App
                     if(!IsDisposed&&!Disposing)save.Enabled=cancel.Enabled=last.Enabled=first.Enabled=middle.Enabled=phone.Enabled=true;
                 }
             };
+            cancel.Click+=(_,_)=>{if(!saving){DialogResult=DialogResult.Cancel;Close();}};
             Controls.Add(layout);AcceptButton=save;CancelButton=cancel;
         }
     }

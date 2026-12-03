@@ -248,7 +248,7 @@ namespace LP_PopovD_App
                 if(IsDisposed||Disposing||authenticatedAccountId!=id)return;
                 if(old.Id!=id)throw new InvalidOperationException("Учётная запись изменилась.");
                 using var dialog=new AccountEditConfirmationForm(old,login,email,phone);
-                if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+                if(await ShowInternalFormAsync(dialog)!=DialogResult.OK)return;
                 await deviceSessions.UpdateAccountAsync(id,old,login,email,phone);
                 if(IsDisposed||Disposing||authenticatedAccountId!=id)return;
                 authenticatedLogin=login;scheduleBoard.ResetSession();

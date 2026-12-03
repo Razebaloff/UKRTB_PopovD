@@ -459,7 +459,7 @@ namespace LP_PopovD_App
                         ActionButton(g, ZoneChoices[i], i == 2 ? "ОБЕ ЗОНЫ" : $"ЗОНА {i + 1}", small,
                             selectedZones == i + 1 ? white : pale, selectedZones == i + 1);
                     bool available = Available(selectedZones);
-                    ActionButton(g, BookButton, available ? "ЗАБРОНИРОВАТЬ" : SelectedOwnBooking != null ? "МОЯ БРОНЬ" : "НЕДОСТУПНО",
+                    ActionButton(g, BookButton, available ? "ДЕТАЛИ АРЕНДЫ" : SelectedOwnBooking != null ? "МОЯ БРОНЬ" : "НЕДОСТУПНО",
                         medium, available || SelectedOwnBooking != null ? white : muted, false, available);
                 }
                 // No static footer caption. Only temporary operational feedback.
@@ -521,7 +521,7 @@ namespace LP_PopovD_App
                     if(actor.Role=="user")
                     {
                         using var profile=new UserProfileForm(session,initialActor:actor);
-                        if(profile.ShowDialog(FindForm())!=DialogResult.OK)return;
+                        if(FindForm() is not Form1 profileHost || await profileHost.ShowInternalFormAsync(profile)!=DialogResult.OK)return;
                     }
                     else return;
                     actor=await Task.Run(()=>bookings.Actor(session));
@@ -531,7 +531,8 @@ namespace LP_PopovD_App
                 decimal quote=await Task.Run(()=>bookings.Quote(zones));
                 if(IsDisposed||Disposing||Login!=session||date!=SelectedDate||slot!=selectedSlot||zones!=selectedZones)return;
                 using TrainingBookingDialog dialog = new(date, TrainingSchedule.Slots[slot], zones, tenant, quote);
-                if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
+                if (FindForm() is not Form1 bookingHost || await bookingHost.ShowInternalFormAsync(dialog) != DialogResult.OK) return;
+                if(IsDisposed||Disposing||Login!=session||date!=SelectedDate||slot!=selectedSlot||zones!=selectedZones||Started(date,slot))return;
                 await Task.Run(()=>bookings.Book(session,date,slot,zones,tenant));
                 if(IsDisposed||Disposing||Login!=session)return;
                 SuggestedTenant = dialog.Tenant;
