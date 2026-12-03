@@ -70,7 +70,7 @@ namespace LP_PopovD_App
                 button.FlatAppearance.BorderSize=1;
                 button.FlatAppearance.MouseOverBackColor=Color.FromArgb(24,113,167);
                 button.FlatAppearance.MouseDownBackColor=Color.FromArgb(10,67,108);
-                button.MouseEnter+=(_,_)=>{keyboardMode=false;};
+                button.MouseEnter+=(_,_)=>{keyboardMode=false;TrackCracks(true);};
                 button.MouseLeave+=(_,_)=>QueueLeaveCheck();
                 button.LostFocus+=(_,_)=>QueueLeaveCheck();
                 button.Click+=(_,_)=>Activate(index);
@@ -179,7 +179,12 @@ namespace LP_PopovD_App
                 {
                     leaveQueued=false;
                     if(IsDisposed||Disposing)return;
-                    if(!PointerInside()&&(!keyboardMode||!ContainsFocus))SetExpanded(false);
+                    if(!PointerInside())
+                    {
+                        TrackCracks(false);
+                        if(!keyboardMode||!ContainsFocus)SetExpanded(false);
+                    }
+                    else TrackCracks(true);
                 }));
             }
             catch(InvalidOperationException){leaveQueued=false;}

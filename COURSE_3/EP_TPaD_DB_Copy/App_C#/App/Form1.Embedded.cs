@@ -3,6 +3,33 @@ namespace LP_PopovD_App
     public partial class Form1
     {
         private UserControl? embeddedSection;
+        private NavigationCover? navigationCover;
+        private sealed class NavigationCover:Control
+        {
+            private readonly Bitmap image;
+            internal NavigationCover(Bitmap image)
+            {
+                this.image=image;
+                SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.Opaque,true);
+                SetStyle(ControlStyles.Selectable,false);TabStop=false;
+            }
+            protected override void OnPaintBackground(PaintEventArgs e){}
+            protected override void OnPaint(PaintEventArgs e)=>e.Graphics.DrawImage(image,ClientRectangle);
+        }
+        private void InstallNavigationCover(Bitmap before)
+        {
+            RemoveNavigationCover();
+            var cover=new NavigationCover(before){Bounds=ClientRectangle,Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right};
+            navigationCover=cover;Controls.Add(cover);cover.BringToFront();
+            // The old scene stays visible while controls are laid out behind it.
+            cover.Update();
+        }
+        private void RemoveNavigationCover()
+        {
+            var cover=navigationCover;navigationCover=null;
+            if(cover==null)return;
+            Controls.Remove(cover);cover.Dispose();Invalidate(true);
+        }
         private AppScreen ordersReturnScreen=AppScreen.Menu;
         private bool EmbeddedBusy=>embeddedSection is PasswordChangePanel {IsBusy:true} or OrdersPanel {IsBusy:true};
         private static bool IsEmbeddedScreen(AppScreen target)=>target is AppScreen.PasswordChange or AppScreen.VerifyContact or AppScreen.Orders;

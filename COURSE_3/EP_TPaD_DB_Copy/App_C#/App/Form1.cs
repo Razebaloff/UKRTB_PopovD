@@ -120,6 +120,7 @@ namespace LP_PopovD_App
                 Controls.Add(control);
             }
             InitializeProfileSections();
+            InitializeMenuPuck();
             sessionWatch.Tick+=async (_,_)=>await CheckSessionOnTimerAsync();
             foreach (Control control in Controls)
                 if (control is Button button && control!=profileButton) button.Click += HandleAnimatedButtonClick;
@@ -312,7 +313,13 @@ namespace LP_PopovD_App
                 return;
             }
             PaintScene(e.Graphics, ClientRectangle);
-            if (screen == AppScreen.Menu && !loading) DrawMenuPuck(e.Graphics);
+            if (screen == AppScreen.Menu && !loading)
+            {
+                rentButton.PaintCrackedIce(e.Graphics);
+                profileButton.PaintCrackedIce(e.Graphics);
+                informationButton.PaintCrackedIce(e.Graphics);
+                scheduleButton.PaintCrackedIce(e.Graphics);
+            }
             // Трещины являются частью льда под шайбами, а не содержимым
             // круглых HWND: родительская сцена рисует их за границами кнопки.
             if (screen == AppScreen.Entry && !loading)
@@ -450,6 +457,15 @@ namespace LP_PopovD_App
                     }
                 }
                 if (cache != surfaces || IsDisposed || Disposing) return;
+                // Main-menu actions start the actual navigation directly.
+                // Keep the old scene visible while destination data is fetched.
+                if(screen==AppScreen.Menu)
+                {
+                    preparingAction=false;
+                    if(target.HasValue)await NavigateAsync(target.Value,Center(button));
+                    else if(button==myOrdersButton&&IsAdministrator)OpenAccounts();
+                    return;
+                }
                 StickFeedbackDrawing.Prepare(ClientSize);
                 stickBackdrop?.Dispose();
                 // Сразу снимаем фон без неподвижных клюшек. Прямоугольное
@@ -704,7 +720,7 @@ namespace LP_PopovD_App
 
         private void HideScreenControls()
         {
-            foreach (Control control in Controls) if(control != internalFormHost) control.Visible = false;
+            foreach (Control control in Controls) if(control != internalFormHost&&control!=navigationCover) control.Visible = false;
             AcceptButton = null;
         }
 
@@ -746,6 +762,8 @@ namespace LP_PopovD_App
             ShowProfileSections();
             if(embeddedSection!=null)embeddedSection.Visible=IsEmbeddedScreen(screen);
             backButton.BringToFront();
+            ShowMenuPuck(menu);
+            navigationCover?.BringToFront();
             ConfigureTabNavigation();
             // Enter на кнопке вызывает именно выбранную Tab кнопку.
             // В формах авторизации Enter в TextBox выполняет Submit.
@@ -812,7 +830,7 @@ namespace LP_PopovD_App
             {
                 // CapsuleInput — это контейнер. Остановка по Tab
                 // требуется только на его вложенном TextBox.
-                control.TabStop = control.Visible && control is not (CapsuleInput or InformationPanel);
+                control.TabStop = control.Visible && control is not (CapsuleInput or InformationPanel)&&control!=menuPuckSprite&&control!=navigationCover;
             }
         }
 
@@ -889,7 +907,7 @@ namespace LP_PopovD_App
             // на снимке перехода/экспорта, хотя в реальном UI он выше.
             foreach (Control control in Controls.Cast<Control>().Reverse())
             {
-                if (!control.Visible || control.Width < 1 || control.Height < 1 ||
+                if (control==navigationCover||!control.Visible || control.Width < 1 || control.Height < 1 ||
                     !ClientRectangle.IntersectsWith(control.Bounds)) continue;
                 using Bitmap tile = new(control.Width, control.Height, PixelFormat.Format32bppPArgb);
                 tile.SetResolution(96, 96);
@@ -932,7 +950,7 @@ namespace LP_PopovD_App
             finally{graphics.Restore(state);}
         }
 
-        private void BeginTransition(Bitmap before, Bitmap after, PointF origin, bool soft = false)
+        private void BeginTransition(Bitmap before, Bitmap after, PointF origin, bool soft = false,bool quick=false)
         {
             HideScreenControls();
             ActiveControl = null;
@@ -940,9 +958,9 @@ namespace LP_PopovD_App
             TransitionFrameRenderer? renderer=null;
             try
             {
-                renderer=new TransitionFrameRenderer(ClientSize,before,after,origin,soft,
-                    soft?ToPixels(new RectangleF(495,495,610,220)):null);
-                int duration=soft?TransitionDrawing.RevealMilliseconds:TransitionDrawing.DurationMilliseconds;
+                renderer=new TransitionFrameRenderer(ClientSize,before,after,origin,soft||quick,
+                    soft&&!quick?ToPixels(new RectangleF(495,495,610,220)):null);
+                int duration=quick?180:soft?TransitionDrawing.RevealMilliseconds:TransitionDrawing.DurationMilliseconds;
                 var ready=renderer;
                 transitionPlayback=new LoginSuccessFrames(ClientSize,duration,
                     (g,ms)=>ready.Draw(g,ms/duration),new AnimationResources(ready,before,after),"transition-playback");
@@ -977,6 +995,7 @@ namespace LP_PopovD_App
             preparingAction = true;
             Bitmap? before = suppliedBefore;
             UserControl? pendingEmbedded=null;
+            bool quick=screen==AppScreen.Menu||target==AppScreen.Orders||screen==AppScreen.Orders;
             try
             {
                 Bitmap? next = await cache.GetAsync(new(target));
@@ -1030,6 +1049,7 @@ namespace LP_PopovD_App
                 if(screen==AppScreen.Menu&&ProfileSceneDrawing.IsSection(target))
                     profileButton.SetExpanded(true);
                 before ??= CaptureScreen();
+                InstallNavigationCover(before);
                 HideScreenControls();
                 if(target==AppScreen.Orders)ordersReturnScreen=screen==AppScreen.Schedule?AppScreen.Schedule:AppScreen.Menu;
                 ClearEmbeddedSection();
@@ -1082,7 +1102,7 @@ namespace LP_PopovD_App
                 RefreshInputFabric();
                 ShowScreenControls(forCapture: true);
                 Bitmap after = CaptureScreen();
-                BeginTransition(before, after, origin);
+                BeginTransition(before, after, origin,quick:quick);
                 before = null;
             }
             catch (OperationCanceledException) { }
@@ -1095,7 +1115,12 @@ namespace LP_PopovD_App
                     ShowScreenControls();Invalidate(true);
                 }
             }
-            finally { pendingEmbedded?.Dispose();before?.Dispose(); if (cache == surfaces) preparingAction = false; }
+            finally
+            {
+                RemoveNavigationCover();
+                pendingEmbedded?.Dispose();before?.Dispose();
+                if (cache == surfaces) preparingAction = false;
+            }
         }
 
         private void DropTransition()

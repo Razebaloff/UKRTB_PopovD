@@ -13,7 +13,7 @@ internal static class WinFormsChecks
         Application.SetCompatibleTextRenderingDefault(false);
         if(commandLine.Contains("--profile-only",StringComparer.Ordinal))
         {
-            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime()+EmbeddedSectionChecks()+RentalDetailsChecks();
+            int count=ProfileEditState()+AccountSelectorVisuals()+AccountSelectorPopupLifetime()+EmbeddedSectionChecks()+RentalDetailsChecks()+MenuPhysicsChecks();
             Console.WriteLine($"Passed: {count} profile and account UI checks.");
             return 0;
         }
@@ -204,6 +204,26 @@ internal static class WinFormsChecks
                 throw new InvalidOperationException("Rental confirmation or inventory is missing.");
         }
         return 4;
+    }
+
+    private static int MenuPhysicsChecks()
+    {
+        var p=new PointF(800,400);var v=new PointF(175,97);
+        float minY=p.Y,maxY=p.Y;
+        for(int i=0;i<18000;i++)
+        {
+            MenuPuckPhysics.Step(ref p,ref v,1f/60,null,null);
+            if(!MenuPuckPhysics.Inside(p))throw new InvalidOperationException("Puck escaped rounded boards.");
+            minY=Math.Min(minY,p.Y);maxY=Math.Max(maxY,p.Y);
+        }
+        if(minY>100||maxY<700)throw new InvalidOperationException("Puck restricted to centre lane.");
+        p=new(800,400);v=new(-175,0);
+        MenuPuckPhysics.Step(ref p,ref v,1f/60,new PointF(790,400),new PointF(790,400));
+        if(v.X<=0)throw new InvalidOperationException("Cursor contact must repel the puck without clicks.");
+        p=new(42,160);v=new(-400,-100);
+        for(int i=0;i<120;i++)MenuPuckPhysics.Step(ref p,ref v,1f/60,null,null);
+        if(!MenuPuckPhysics.Inside(p))throw new InvalidOperationException("Corner collision failed.");
+        return 3;
     }
 
     private static int EmbeddedSectionChecks()

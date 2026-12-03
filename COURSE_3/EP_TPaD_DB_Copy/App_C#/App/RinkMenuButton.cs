@@ -13,9 +13,34 @@ namespace LP_PopovD_App
         private FrostSpeck[]? hoverSpecks;
         // При наведении на шайбу растут только трещины во льду ВОКРУГ,
         // не появляется голубая прозрачная плёнка на самой шайбе.
-        protected virtual bool TracksHoverCracks => this is PuckButton;
+        protected virtual bool TracksHoverCracks => true;
+        private Bitmap? iceCracks;
+        private Size iceCrackSize;
+        private float previousCrack;
+        internal void PaintCrackedIce(Graphics background)
+        {
+            if(!Visible||HoverCrackAmount<=.002f||Width<12||Height<12)return;
+            if(iceCracks==null||iceCrackSize!=ClientSize)
+            {
+                iceCracks?.Dispose();iceCrackSize=ClientSize;
+                iceCracks=PuckCrackDrawing.Create(ClientSize,1951+Text.Length*41);
+            }
+            PuckCrackDrawing.Draw(background,iceCracks,Bounds,HoverCrackAmount);
+        }
         protected float HoverCrackAmount => TracksHoverCracks ? frost.Amount : 0;
-        protected virtual void OnFrostFrame() { }
+        protected virtual void OnFrostFrame()
+        {
+            float amount=HoverCrackAmount;
+            if(Parent==null||!Visible||Math.Abs(amount-previousCrack)<.0005f)return;
+            previousCrack=amount;
+            using Region ring=new(PuckCrackDrawing.Bounds(Bounds));
+            if(Region!=null)
+            {
+                using var body=Region.Clone();body.Translate(Left,Top);ring.Exclude(body);
+            }
+            Parent.Invalidate(ring,false);
+        }
+        protected void TrackCracks(bool value)=>frost.SetTarget(value);
         protected virtual bool ShowMainCaption => true;
         private (Size Size, string Text, int Color, bool Hovered, bool Pressed, bool Focused) layerKey;
         private (Size Size, string Text, int Color, bool Pressed) captionKey;
@@ -38,7 +63,7 @@ namespace LP_PopovD_App
                 if (IsDisposed || !IsHandleCreated || FindForm()?.WindowState == FormWindowState.Minimized) return;
                 Invalidate();
                 OnFrostFrame();
-            }, this is PuckButton ? 900 : 285);
+            }, 900);
             frost.SetVisible(Visible);
         }
 
@@ -47,6 +72,7 @@ namespace LP_PopovD_App
             base.OnResize(e);
             frostSpecks = null;
             hoverSpecks = null;
+            iceCracks?.Dispose();iceCracks=null;iceCrackSize=Size.Empty;
             if (Width < 2 || Height < 2)
                 return;
             using GraphicsPath shape = new();
@@ -209,6 +235,7 @@ namespace LP_PopovD_App
         protected override void OnVisibleChanged(EventArgs e)
         {
             frost?.SetVisible(Visible);
+            if(Parent!=null)Parent.Invalidate(PuckCrackDrawing.Bounds(Bounds),false);
             base.OnVisibleChanged(e);
         }
 
@@ -216,7 +243,7 @@ namespace LP_PopovD_App
         {
             if (disposing)
             {
-                frost?.Dispose();
+                frost?.Dispose();iceCracks?.Dispose();
                 captionLayer?.Dispose();
                 buttonLayer?.Dispose();
             }
