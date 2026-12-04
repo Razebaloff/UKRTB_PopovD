@@ -1,5 +1,4 @@
-using SharpImage=SixLabors.ImageSharp.Image;
-using SixLabors.ImageSharp.Formats.Png;
+using SkiaSharp;
 using System.Net.Http;
 
 namespace LP_PopovD_App
@@ -130,12 +129,14 @@ namespace LP_PopovD_App
         internal static Bitmap DecodeAndCache(byte[] bytes,string path,CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            var info=SharpImage.Identify(bytes);
+            using var data=SKData.CreateCopy(bytes);
+            using var codec=SKCodec.Create(data)??throw new InvalidDataException("Unsupported image format.");
+            var info=codec.Info;
             if(info.Width<=0||info.Height<=0||(long)info.Width*info.Height>20_000_000)
                 throw new InvalidDataException("Invalid image dimensions.");
-            using var decoded=SharpImage.Load(bytes);
-            using var output=new MemoryStream();
-            decoded.Save(output,new PngEncoder());
+            using var decoded=SKBitmap.Decode(codec)??throw new InvalidDataException("Image decode failed.");
+            using var encoded=decoded.Encode(SKEncodedImageFormat.Png,100)??throw new InvalidDataException("Image encode failed.");
+            using var output=new MemoryStream(encoded.ToArray());
             token.ThrowIfCancellationRequested();
             try
             {
