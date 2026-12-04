@@ -26,6 +26,7 @@ internal static class WinFormsChecks
             Run(nameof(AccountSelectorPopupLifetime),AccountSelectorPopupLifetime);
             Run(nameof(EmbeddedSectionChecks),EmbeddedSectionChecks);
             Run(nameof(RentalDetailsChecks),RentalDetailsChecks);
+            Run(nameof(LanguageChecks),LanguageChecks);
             Run(nameof(MenuPhysicsChecks),MenuPhysicsChecks);
             Run(nameof(DetailsViewportChecks),DetailsViewportChecks);
             Run(nameof(CancellationAndSortingChecks),CancellationAndSortingChecks);
@@ -203,6 +204,28 @@ internal static class WinFormsChecks
         if(back.Top-reach<=panel.Bottom || back.Top-reach<=save.Bottom || back.Bottom+reach>800)
             throw new InvalidOperationException("Profile back cracks overlap contents or canvas edge.");
         return 15;
+    }
+
+    private static int LanguageChecks()
+    {
+        int initial=UiLanguage.Index;int count=0;
+        try
+        {
+            if(UiLanguage.Names.Length!=11)throw new InvalidOperationException("Expected 11 languages.");
+            for(int i=1;i<UiLanguage.Names.Length;i++)
+            {
+                UiLanguage.Select(i);
+                if(UiLanguage.T("ДЕТАЛИ АРЕНДЫ")=="ДЕТАЛИ АРЕНДЫ"||
+                   UiLanguage.T("В течение всего сеанса аренды разрешается свободно использовать весь предоставленный спортивный инвентарь в рамках тренировочного процесса.").StartsWith("В течение"))
+                    throw new InvalidOperationException("Missing core translation: "+i);
+                using var box=new ComboBox();box.Items.Add("Подтверждён");box.SelectedIndex=0;
+                UiLocalization.Apply(box);
+                if((string?)box.SelectedItem!="Подтверждён")throw new InvalidOperationException("Translated filter changed data.");
+                count+=3;
+            }
+        }
+        finally{UiLanguage.Select(initial);}
+        return count;
     }
 
     private static int RentalDetailsChecks()

@@ -62,7 +62,7 @@ namespace LP_PopovD_App
             g.FillPath(fill,shape);g.DrawPath(edge,shape);
             if(text!=null)return;
             string caption=Editor is ComboBox choice?choice.SelectedItem?.ToString()??"":Editor is DateTimePicker date?date.Checked?date.Value.ToString("dd.MM.yyyy"):"Без даты":"";
-            TextRenderer.DrawText(g,caption,Font,new Rectangle(14,0,Math.Max(1,Width-42),Height),IceDetailsPage.Ink,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g,UiLanguage.T(caption),Font,new Rectangle(14,0,Math.Max(1,Width-42),Height),IceDetailsPage.Ink,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix);
             using var pen=new Pen(IceDetailsPage.Muted,1.8f){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round};
             float x=Width-19,y=Height/2f;g.DrawLines(pen,new[]{new PointF(x-5,y-3),new PointF(x,y+3),new PointF(x+5,y-3)});
         }
@@ -76,13 +76,13 @@ namespace LP_PopovD_App
             {
                 for(int i=0;i<choice.Items.Count;i++)
                 {
-                    int selected=i;var item=new ToolStripMenuItem(choice.Items[i]?.ToString()??""){Checked=i==choice.SelectedIndex,ForeColor=IceDetailsPage.Ink};
+                    int selected=i;var item=new ToolStripMenuItem(UiLanguage.T(choice.Items[i]?.ToString()??"")){Checked=i==choice.SelectedIndex,ForeColor=IceDetailsPage.Ink};
                     item.Click+=(_,_)=>{choice.SelectedIndex=selected;Invalidate();};menu.Items.Add(item);
                 }
             }
             else if(Editor is DateTimePicker date)
             {
-                var clear=new ToolStripMenuItem("Без ограничения даты"){ForeColor=IceDetailsPage.Ink};
+                var clear=new ToolStripMenuItem(UiLanguage.T("Без ограничения даты")){ForeColor=IceDetailsPage.Ink};
                 clear.Click+=(_,_)=>{date.Checked=false;Invalidate();};menu.Items.Add(clear);
                 var calendar=new MonthCalendar{MaxSelectionCount=1,MinDate=date.MinDate,MaxDate=date.MaxDate};
                 calendar.SetDate(date.Value.Date);

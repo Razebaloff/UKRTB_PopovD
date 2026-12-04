@@ -74,6 +74,7 @@ namespace LP_PopovD_App
             card.RowStyles.Add(new RowStyle(SizeType.AutoSize));card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var label=new Label{Text=UiLanguage.T(title),AutoSize=true,Font=labelFont,ForeColor=Muted,Dock=DockStyle.Top,UseMnemonic=false,Margin=new Padding(0,0,0,4)};
             var body=new Label{Text=localizeValue?UiLanguage.T(value):value,AutoSize=true,Font=valueFont,ForeColor=Ink,Dock=DockStyle.Top,UseMnemonic=false,Margin=Padding.Empty};
+            if(!localizeValue)body.Tag=UiLocalization.RawValue;
             values.Add(label);values.Add(body);
             card.Controls.Add(label,0,0);card.Controls.Add(body,0,1);
             if(kind.HasValue)

@@ -4,12 +4,13 @@ namespace LP_PopovD_App
     // tenant names and editable TextBox.Text remain unchanged.
     internal static class UiLocalization
     {
+        internal static readonly object RawValue=new();
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control,object> Bound=new();
         internal static void Apply(Control root)
         {
             if(Bound.TryGetValue(root,out _))return;
             Bound.Add(root,new object());
-            if(root is Label or CheckBox or GroupBox)
+            if(root is (Label or CheckBox or GroupBox)&&!ReferenceEquals(root.Tag,RawValue))
             {
                 bool updating=false;
                 void Translate()

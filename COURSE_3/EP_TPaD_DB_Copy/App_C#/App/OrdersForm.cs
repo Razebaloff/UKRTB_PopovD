@@ -46,6 +46,7 @@ namespace LP_PopovD_App
         private readonly Panel content=new(){Dock=DockStyle.Fill,Padding=new Padding(16,5,16,5)};
         private readonly Label heading=new(){Dock=DockStyle.Top,Height=48,TextAlign=ContentAlignment.MiddleCenter};
         private Font? interfaceFont,headingFont,gridFont;
+        private readonly Dictionary<int,(Font Interface,Font Heading,Font Grid)> fontPool=new();
         private Button? filtersToggle;
         private bool expandedFilters=true;
         private float lastScale;
@@ -234,16 +235,22 @@ namespace LP_PopovD_App
                 if(Math.Abs(lastScale-scale)>.025f)
                 {
                     lastScale=scale;
-                    var old=interfaceFont;var oldHeading=headingFont;var oldGrid=gridFont;
-                    interfaceFont=new Font(RinkTypography.FamilyName,Math.Max(15,17*scale),GraphicsUnit.Pixel);
-                    headingFont=new Font(RinkTypography.FamilyName,Math.Max(24,30*scale),FontStyle.Bold,GraphicsUnit.Pixel);
-                    gridFont=new Font(RinkTypography.FamilyName,Math.Max(15,18*scale),GraphicsUnit.Pixel);
+                    int fontKey=(int)Math.Round(scale*50);
+                    if(!fontPool.TryGetValue(fontKey,out var fonts))
+                    {
+                        float fontScale=fontKey/50f;
+                        fonts=(new Font(RinkTypography.FamilyName,Math.Max(15,17*fontScale),GraphicsUnit.Pixel),
+                            new Font(RinkTypography.FamilyName,Math.Max(24,30*fontScale),FontStyle.Bold,GraphicsUnit.Pixel),
+                            new Font(RinkTypography.FamilyName,Math.Max(15,18*fontScale),GraphicsUnit.Pixel));
+                        fontPool.Add(fontKey,fonts);
+                    }
+                    (interfaceFont,headingFont,gridFont)=fonts;
                     Font=interfaceFont;heading.Font=headingFont;grid.Font=gridFont;
                     grid.ColumnHeadersDefaultCellStyle.Font=interfaceFont;
                     grid.DefaultCellStyle.Font=gridFont;
                     foreach(var control in top.Controls.Cast<Control>().Concat(actions.Controls.Cast<Control>()))
                     {
-                        if(control is CapsuleButton capsule){capsule.SetScale(scale*.9f);capsule.AutoSize=false;capsule.Width=(int)(Math.Max(135,control.Text.Length*8+32)*scale);capsule.Height=(int)(42*scale);}
+                        if(control is CapsuleButton capsule){capsule.SetScale(scale*.9f);capsule.AutoSize=false;capsule.Width=(int)(Math.Max(135,UiLanguage.T(control.Text).Length*8+32)*scale);capsule.Height=(int)(42*scale);}
                         else if(control is Label or CheckBox)
                         {
                             control.Margin=new Padding(5,5,5,5);control.AutoSize=false;
@@ -264,7 +271,7 @@ namespace LP_PopovD_App
                     // Reserve room for the largest permitted two-zone price, including decimals.
                     grid.Columns[6].Width=Math.Max(170,TextRenderer.MeasureText(19999999999.98m.ToString("N2"),gridFont).Width+30);
                     // Virtual rows use the shared template; do not materialize every order on resize.
-                    old?.Dispose();oldHeading?.Dispose();oldGrid?.Dispose();
+                    // Controls can retain an equivalent Font instance; pooled fonts live until disposal.
                 }
                 heading.Height=(int)(48*scale);
                 top.Height=Math.Clamp((int)(265*scale),90,Math.Max(90,Height*45/100));
@@ -276,7 +283,7 @@ namespace LP_PopovD_App
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if(disposing){expiryTimer.Stop();expiryTimer.Dispose();interfaceFont?.Dispose();headingFont?.Dispose();gridFont?.Dispose();}
+            if(disposing){expiryTimer.Stop();expiryTimer.Dispose();foreach(var fonts in fontPool.Values){fonts.Interface.Dispose();fonts.Heading.Dispose();fonts.Grid.Dispose();}fontPool.Clear();}
         }
         private static string RoleLabel(string role)=>role switch{"administrator"=>"Администратор","manager"=>"Менеджер",_=>"Пользователь"};
         private Button Button(string title,Action act)
@@ -395,15 +402,15 @@ namespace LP_PopovD_App
             dialog.AddField("Тренировочная зона",Zones(x.Zones));
             dialog.AddField("Статус",x.Status);
             dialog.AddSection("АРЕНДАТОР И СТОИМОСТЬ");
-            dialog.AddField("Арендатор",x.Tenant);
+            dialog.AddField("Арендатор",x.Tenant,localizeValue:false);
             dialog.AddField("Стоимость",x.Price.ToString("N2")+" ₽");
             dialog.AddField("Оплата","Не предусмотрена учебной версией");
             if(x.Status=="Отменён")dialog.AddField("Расчётное удержание (учебный учёт)",x.CancellationFee.ToString("N2")+" ₽");
             dialog.AddSection("ДАННЫЕ АККАУНТА АРЕНДАТОРА");
-            dialog.AddField("Логин",x.Login);
-            dialog.AddField("Номер телефона",string.IsNullOrWhiteSpace(x.Phone)?"Не указан":PhoneNumberRules.Display(x.Phone));
-            dialog.AddField("Электронная почта",string.IsNullOrWhiteSpace(x.Email)?"Не указана":x.Email);
-            dialog.AddField("ID заказа",x.Id.ToString());
+            dialog.AddField("Логин",x.Login,localizeValue:false);
+            dialog.AddField("Номер телефона",string.IsNullOrWhiteSpace(x.Phone)?"Не указан":PhoneNumberRules.Display(x.Phone),localizeValue:false);
+            dialog.AddField("Электронная почта",string.IsNullOrWhiteSpace(x.Email)?"Не указана":x.Email,localizeValue:false);
+            dialog.AddField("ID заказа",x.Id.ToString(),localizeValue:false);
             dialog.AddAction("К СПИСКУ ЗАКАЗОВ",false,()=>
             {
                 Controls.Remove(dialog);detailsPanel=null;dialog.Dispose();

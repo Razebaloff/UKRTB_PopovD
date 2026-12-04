@@ -25,7 +25,7 @@ namespace LP_PopovD_App
             page.AddIllustration(new ZoneDimensionsView(zones));
             page.AddInlineAction("ПРАВИЛА",OpenRules);
             page.AddField("Отмена бронирования","За 24 часа и более — без удержания. Менее чем за 24 часа до начала — расчётное удержание 20% стоимости заказа (учебная версия). Фактическое удержание допускается только в пределах подтверждённых расходов по закону.");
-            page.AddField("Арендатор",tenant);
+            page.AddField("Арендатор",tenant,localizeValue:false);
             page.AddField("Стоимость",quote.HasValue?$"{quote.Value:N2} ₽":"Не указана");
             page.AddSection("СПОРТИВНЫЙ ИНВЕНТАРЬ");
             page.AddField("Комплект на одну тренировочную зону","Весь указанный инвентарь предоставляется на одну тренировочную зону на протяжении всего 60-минутного сеанса.");
