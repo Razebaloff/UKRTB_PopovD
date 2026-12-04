@@ -148,7 +148,7 @@ namespace LP_PopovD_App
                 using var font=new Font(RinkTypography.FamilyName,18,FontStyle.Regular,GraphicsUnit.Pixel);
                 using var ink=new SolidBrush(Color.FromArgb(239,249,255));
                 using var format=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter};
-                graphics.DrawString(profileMessage,font,ink,ProfileSceneDrawing.MessageBounds,format);
+                graphics.DrawString(UiLanguage.T(profileMessage),font,ink,ProfileSceneDrawing.MessageBounds,format);
             }
             finally{graphics.Restore(state);}
         }

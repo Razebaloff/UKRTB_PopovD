@@ -55,10 +55,10 @@ namespace LP_PopovD_App
             using var pale=new SolidBrush(Color.FromArgb(176,214,235));
             using var center=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center};
             using var left=new StringFormat{Alignment=StringAlignment.Near,LineAlignment=StringAlignment.Center};
-            g.DrawString(Heading(screen),titleFont,white,new RectangleF(300,205,1000,60),center);
+            g.DrawString(UiLanguage.T(Heading(screen)),titleFont,white,new RectangleF(300,205,1000,60),center);
             if(screen==AppScreen.SwitchAccount)
             {
-                g.DrawString("Выберите аккаунт, в который уже выполнен вход на этом устройстве.",
+                g.DrawString(UiLanguage.T("Выберите аккаунт, в который уже выполнен вход на этом устройстве."),
                     smallFont,pale,new RectangleF(300,270,1000,55),center);
                 if(includeControls)
                 {
@@ -74,7 +74,7 @@ namespace LP_PopovD_App
                 {
                     bool account=screen==AppScreen.Account;
                     RectangleF b=FieldBounds(i,account);
-                    g.DrawString(labels[i],labelFont,pale,LabelBounds(i,account),left);
+                    g.DrawString(UiLanguage.T(labels[i]),labelFont,pale,LabelBounds(i,account),left);
                     if(includeControls||screen==AppScreen.RegistrationProfile)Field(g,b);
                 }
                 if(includeControls)

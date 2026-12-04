@@ -99,7 +99,7 @@ namespace LP_PopovD_App
                 using var highlight=Rounded(new RectangleF(row.X+3,row.Y+2,row.Width-6,row.Height-4),10);
                 using var h=new SolidBrush(Color.FromArgb(35,90,128));g.FillPath(h,highlight);
             }
-            if(a==null){TextRenderer.DrawText(g,"Нет сохранённых аккаунтов",nameFont,row,Color.White,TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter);return;}
+            if(a==null){TextRenderer.DrawText(g,UiLanguage.T("Нет сохранённых аккаунтов"),nameFont,row,Color.White,TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter);return;}
             int d=Math.Clamp(row.Height-16,14,44);
             var avatar=new Rectangle(row.X+12,row.Y+(row.Height-d)/2,d,d);
             Color[] palette={Color.FromArgb(42,122,173),Color.FromArgb(95,102,177),Color.FromArgb(30,131,117),Color.FromArgb(154,101,64)};
@@ -108,7 +108,7 @@ namespace LP_PopovD_App
             int left=avatar.Right+12,right=row.Right-(collapsed?44:32);
             var flags=TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine;
             TextRenderer.DrawText(g,a.Login,nameFont,new Rectangle(left,row.Y+3,Math.Max(1,right-left),row.Height/2),Color.White,flags);
-            TextRenderer.DrawText(g,RoleLabel(a.Role),roleFont,new Rectangle(left,row.Y+row.Height/2,Math.Max(1,right-left),row.Height/2-3),Color.FromArgb(176,214,235),flags);
+            TextRenderer.DrawText(g,UiLanguage.T(RoleLabel(a.Role)),roleFont,new Rectangle(left,row.Y+row.Height/2,Math.Max(1,right-left),row.Height/2-3),Color.FromArgb(176,214,235),flags);
             if(a.Id==current&&!collapsed)
             {
                 using var pen=new Pen(Color.FromArgb(136,236,202),2){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};

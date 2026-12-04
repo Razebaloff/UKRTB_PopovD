@@ -4,6 +4,8 @@ namespace LP_PopovD_App
     internal static class UiLanguage
     {
         internal static readonly string[] Names={"Русский","English","简体中文","हिन्दी","Español","العربية","Français","বাংলা","Português","Bahasa Indonesia","اردو"};
+        internal static System.Globalization.CultureInfo Culture=>System.Globalization.CultureInfo.GetCultureInfo(new[]{"ru-RU","en-US","zh-CN","hi-IN","es-ES","ar-SA","fr-FR","bn-BD","pt-BR","id-ID","ur-PK"}[Index]);
+        internal static bool IsRtl=>Index is 5 or 10;
         private static readonly string PathName=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TerritoryHockey","language.txt");
         internal static int Index{get;private set;}=Load();
         private static int Load(){try{return int.TryParse(File.ReadAllText(PathName),out int value)?Math.Clamp(value,0,Names.Length-1):0;}catch{return 0;}}
@@ -274,10 +276,14 @@ namespace LP_PopovD_App
             new[]{"При отмене не менее чем за 24 часа до начала сеанса расчётное удержание составляет 0%. При отмене менее чем за 24 часа — 20% стоимости заказа. В учебной версии это расчёт без списания; при реальном оказании услуг действуют требования закона о фактически понесённых расходах.","Cancellation at least 24 hours before the session: estimated deduction 0%. Less than 24 hours: 20% of the booking price. In the educational version no money is charged; real services are subject to legal requirements on actual expenses.","至少提前24小时取消，预计扣款0%；不足24小时，预计扣款为订单金额的20%。教学版不实际扣款；真实服务须遵守有关实际费用的法律规定。","सत्र से कम से कम 24 घंटे पहले रद्द करने पर अनुमानित कटौती 0%; 24 घंटे से कम पर बुकिंग मूल्य का 20%। शैक्षिक संस्करण में भुगतान नहीं काटा जाता; वास्तविक सेवाओं पर वास्तविक खर्चों से संबंधित कानून लागू है।","Si cancela con al menos 24 h: retención estimada del 0 %. Con menos de 24 h: 20 % del precio. La versión educativa no realiza cobros; los servicios reales se rigen por la ley sobre gastos efectivamente incurridos.","الإلغاء قبل 24 ساعة على الأقل: اقتطاع تقديري 0%. قبل أقل من 24 ساعة: 20% من السعر. النسخة التعليمية لا تخصم أموالًا؛ تخضع الخدمات الفعلية للقانون بشأن النفقات الفعلية.","Annulation au moins 24 h avant : retenue estimée de 0 %. Moins de 24 h : 20 % du prix. La version éducative ne prélève rien ; les prestations réelles sont soumises à la loi sur les frais réellement engagés.","সেশনের অন্তত ২৪ ঘণ্টা আগে বাতিল করলে আনুমানিক কাটতি ০%; ২৪ ঘণ্টার কমে বুকিং মূল্যের ২০%। শিক্ষামূলক সংস্করণে টাকা কাটা হয় না; বাস্তব সেবায় প্রকৃত ব্যয়সংক্রান্ত আইন প্রযোজ্য।","Cancelamento com 24 h ou mais: retenção estimada de 0%. Com menos de 24 h: 20% do preço. A versão educacional não cobra; serviços reais seguem a lei sobre despesas efetivas.","Pembatalan minimal 24 jam sebelum sesi: potongan perkiraan 0%. Kurang dari 24 jam: 20% harga pesanan. Versi pendidikan tidak menarik uang; layanan nyata tunduk pada hukum biaya aktual.","سیشن سے کم از کم 24 گھنٹے پہلے منسوخی پر تخمینی کٹوتی 0%؛ کم وقت پر بکنگ کی قیمت کا 20%۔ تعلیمی ورژن میں رقم نہیں کاٹی جاتی؛ حقیقی خدمات پر اصل اخراجات سے متعلق قانون لاگو ہے۔"}
         };
         private static readonly Dictionary<string,string[]> Map=Rows.Concat(ExtraRows).Concat(MoreRows).GroupBy(row=>System.Text.RegularExpressions.Regex.Replace(row[0],@"\s+"," ").Trim(),StringComparer.OrdinalIgnoreCase).ToDictionary(group=>group.Key,group=>group.First(),StringComparer.OrdinalIgnoreCase);
+        private static readonly System.Text.RegularExpressions.Regex Composite=new(
+            @"(?<![\p{L}\p{N}])(?:"+string.Join("|",Map.Keys.Where(k=>k.Length>1).OrderByDescending(k=>k.Length).Select(System.Text.RegularExpressions.Regex.Escape))+@")(?![\p{L}\p{N}])",
+            System.Text.RegularExpressions.RegexOptions.Compiled|System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         internal static string T(string text)
         {
             int index=Index;if(index==0||string.IsNullOrEmpty(text))return text;
             string normalized=System.Text.RegularExpressions.Regex.Replace(text,@"\s+"," ").Trim();
+            if(!System.Text.RegularExpressions.Regex.IsMatch(text,@"\p{IsCyrillic}"))return text;
             if(Map.TryGetValue(text,out var exact))return exact[index];
             if(Map.TryGetValue(normalized,out var row))return row[index];
             string suffix=normalized.EndsWith("›")?"  ›":"";
@@ -285,9 +291,7 @@ namespace LP_PopovD_App
             // Composite catalogue captions, quantities and dimensions.
             if(normalized.Contains(" · ")||normalized.Contains(" шт.")||normalized.Contains(":")||normalized.StartsWith("● ")||System.Text.RegularExpressions.Regex.IsMatch(normalized,@"\d\s+(м²|м|см|минут)(?![\p{L}])"))
             {
-                string result=text;
-                foreach(var item in Rows.Concat(ExtraRows).Concat(MoreRows).OrderByDescending(r=>r[0].Length))
-                    if(item[0].Length>1)result=System.Text.RegularExpressions.Regex.Replace(result,@"(?<![\p{L}\p{N}])"+System.Text.RegularExpressions.Regex.Escape(item[0])+@"(?![\p{L}\p{N}])",_=>item[index],System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                string result=Composite.Replace(normalized,m=>Map.TryGetValue(m.Value,out var translation)?translation[index]:m.Value);
                 result=System.Text.RegularExpressions.Regex.Replace(result,@"(?<=\d)\s+(м²|м|см)(?![\p{L}\p{N}])",m=>" "+Map[m.Groups[1].Value][index]);
                 return result;
             }

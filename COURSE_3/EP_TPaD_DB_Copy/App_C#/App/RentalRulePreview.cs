@@ -71,8 +71,8 @@ namespace LP_PopovD_App
                 g.InterpolationMode=InterpolationMode.HighQualityBilinear;
                 g.DrawImage(clip,new RectangleF((Width-w)/2,(r.Height-h)/2,w,h));
             }
-            else TextRenderer.DrawText(g,"Локальный видеоролик не установлен",Font,new Rectangle(4,4,Math.Max(1,Width-8),Math.Max(1,Height-32)),IceDetailsPage.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak);
-            TextRenderer.DrawText(g,Captions[kind],Font,new Rectangle(12,Height-30,Math.Max(1,Width-24),28),IceDetailsPage.Ink,TextFormatFlags.HorizontalCenter|TextFormatFlags.EndEllipsis);
+            else TextRenderer.DrawText(g,UiLanguage.T("Локальный видеоролик не установлен"),Font,new Rectangle(4,4,Math.Max(1,Width-8),Math.Max(1,Height-32)),IceDetailsPage.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak);
+            TextRenderer.DrawText(g,UiLanguage.T(Captions[kind]),Font,new Rectangle(12,Height-30,Math.Max(1,Width-24),28),IceDetailsPage.Ink,TextFormatFlags.HorizontalCenter|TextFormatFlags.EndEllipsis);
         }
         protected override void Dispose(bool disposing)
         {if(disposing){Stop();timer.Dispose();clip?.Dispose();clipStream?.Dispose();}base.Dispose(disposing);}

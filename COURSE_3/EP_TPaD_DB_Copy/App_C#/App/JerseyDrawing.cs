@@ -49,12 +49,12 @@ namespace LP_PopovD_App
             using Font title = new(RinkTypography.FamilyName, 28, FontStyle.Bold, GraphicsUnit.Pixel);
             using SolidBrush white = new(Color.FromArgb(239, 247, 252));
             using StringFormat centered = new() { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString(registration ? "РЕГИСТРАЦИЯ" : "ВХОД", title, white, new RectangleF(580, 253, 440, 45), centered);
+            g.DrawString(UiLanguage.T(registration ? "РЕГИСТРАЦИЯ" : "ВХОД"), title, white, new RectangleF(580, 253, 440, 45), centered);
             if (!string.IsNullOrEmpty(status))
             {
                 using Font message = new(RinkTypography.FamilyName, 17, FontStyle.Regular, GraphicsUnit.Pixel);
                 using SolidBrush warning = new(Color.FromArgb(255, 218, 169));
-                g.DrawString(status, message, warning, registration ? StatusBounds : LoginStatusBounds, centered);
+                g.DrawString(UiLanguage.T(status), message, warning, registration ? StatusBounds : LoginStatusBounds, centered);
             }
             if (!includeControls) return;
             string[] prompts = registration
@@ -85,7 +85,7 @@ namespace LP_PopovD_App
                 FontStyle.Bold, GraphicsUnit.Pixel);
             using SolidBrush ink = new(primary ? Color.White : InputInk);
             using StringFormat centered = new() { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString(text, font, ink, bounds, centered);
+            g.DrawString(UiLanguage.T(text), font, ink, bounds, centered);
         }
     }
 }

@@ -35,7 +35,7 @@ namespace LP_PopovD_App
             retry.Click+=(_,_)=>{started=false;BeginLoad();};
             import.Click+=async (_,_)=>await ImportAsync();
             actions.Controls.Add(retry,0,0);actions.Controls.Add(import,1,0);
-            Controls.Add(picture);Controls.Add(actions);Controls.Add(status);
+            Controls.Add(picture);Controls.Add(actions);Controls.Add(status);UiLocalization.Apply(status);
             status.TextChanged+=(_,_)=>actions.Visible=picture.Image==null&&!loading;
         }
         protected override void OnVisibleChanged(EventArgs e){base.OnVisibleChanged(e);BeginLoad();}

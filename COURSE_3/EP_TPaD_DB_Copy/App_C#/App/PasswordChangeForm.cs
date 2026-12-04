@@ -59,7 +59,7 @@ namespace LP_PopovD_App
                 button.Dock=DockStyle.Fill;button.FlatStyle=FlatStyle.Flat;button.BackColor=Color.FromArgb(26,94,137);button.ForeColor=ForeColor;
             }
             if(verifyChannel==null)layout.Controls.Add(logoutAll,0,7);
-            layout.Controls.Add(confirm,1,7);Controls.Add(layout);
+            layout.Controls.Add(confirm,1,7);Controls.Add(layout);UiLocalization.Apply(this);
             send.Enabled=channel.Items.Count>0;
             channel.SelectedIndexChanged+=(_,_)=>{ClearChallenge();UpdateControls();};
             send.Click+=async (_,_)=>await SendAsync();

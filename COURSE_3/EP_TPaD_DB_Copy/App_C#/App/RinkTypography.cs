@@ -59,6 +59,7 @@ namespace LP_PopovD_App
 
         internal static void DrawPuckCaption(Graphics g, string text, RectangleF bounds)
         {
+            if(UiLanguage.Index!=0){DrawLocalized(g,text,bounds,Color.White);return;}
             using GraphicsPath path = PuckCaption(text);
             float scale = PuckEmSize(Math.Min(bounds.Width, bounds.Height)) / 100;
             using Matrix transform = new(scale, 0, 0, scale,
@@ -70,6 +71,22 @@ namespace LP_PopovD_App
             g.FillPath(ink, path);
         }
 
+        private static void DrawLocalized(Graphics g,string text,RectangleF bounds,Color color)
+        {
+            var inner=new RectangleF(bounds.X+bounds.Width*.12f,bounds.Y+bounds.Height*.18f,bounds.Width*.76f,bounds.Height*.64f);
+            using var format=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center};
+            if(UiLanguage.IsRtl)format.FormatFlags|=StringFormatFlags.DirectionRightToLeft;
+            using var ink=new SolidBrush(color);
+            float size=Math.Max(10,bounds.Width*.17f);
+            for(int i=0;i<18;i++)
+            {
+                using var font=new Font("Segoe UI",size,FontStyle.Bold,GraphicsUnit.Pixel);
+                SizeF measured=g.MeasureString(text,font,inner.Size,format);
+                if(measured.Height<=inner.Height&&measured.Width<=inner.Width||size<=10)
+                {g.DrawString(text,font,ink,inner,format);return;}
+                size=Math.Max(10,size*.88f);
+            }
+        }
         internal static GraphicsPath CreateMenuTitlePath()
         {
             GraphicsPath path = PuckCaption("ТЕРРИТОРИЯ\nХОККЕЯ");
@@ -84,6 +101,7 @@ namespace LP_PopovD_App
         // Размер рассчитывается по реальным контурам букв, а не по фиксированному шрифту.
         internal static void Draw(Graphics g, string text, RectangleF circle, Color color, bool outline = true)
         {
+            if(UiLanguage.Index!=0){DrawLocalized(g,UiLanguage.T(text),circle,color);return;}
             string[] lines = text.Replace("\r", "").Split('\n');
             using FontFamily family = new(FamilyName);
             using StringFormat format = (StringFormat)StringFormat.GenericTypographic.Clone();

@@ -124,6 +124,7 @@ namespace LP_PopovD_App
                 string statusText=e.Value?.ToString()??"";
                 Color ink=statusText switch{"Подтверждён"=>Color.FromArgb(147,232,193),"Отменён"=>Color.FromArgb(255,171,180),"Новый"=>Color.FromArgb(255,218,153),_=>IceDetailsPage.Ink};
                 e.CellStyle.ForeColor=ink;e.CellStyle.SelectionForeColor=ink;
+                e.Value=UiLanguage.T(statusText);e.FormattingApplied=true;
             };
             foreach(var name in new[]{"ID","Дата","Время","Зоны","Арендатор","Статус","Цена, ₽","Логин"})
             {var i=grid.Columns.Add(name,name);grid.Columns[i].SortMode=DataGridViewColumnSortMode.NotSortable;}
@@ -152,11 +153,12 @@ namespace LP_PopovD_App
             grid.CellValueNeeded+=(_,e)=>{
                 if(e.RowIndex<0||e.RowIndex>=visible.Count)return;
                 var x=visible[e.RowIndex];
-                e.Value=e.ColumnIndex switch {0=>x.Id,1=>x.Date.ToString("dd.MM.yyyy"),2=>TrainingSchedule.Slots[x.Slot].Label,3=>Zones(x.Zones),4=>x.Tenant,5=>x.Status,6=>x.Price.ToString("N2"),7=>x.Login,_=>null};
+                e.Value=e.ColumnIndex switch {0=>x.Id,1=>x.Date.ToString("dd.MM.yyyy"),2=>TrainingSchedule.Slots[x.Slot].Label,3=>UiLanguage.T(Zones(x.Zones)),4=>x.Tenant,5=>x.Status,6=>x.Price.ToString("N2"),7=>x.Login,_=>null};
             };
             WrapFilterFields();UpdateSortVisibility();
             content.Controls.Add(grid);
             Controls.Add(content);Controls.Add(footerInfo);Controls.Add(actions);Controls.Add(top);Controls.Add(heading);
+            UiLocalization.Apply(this);
             SizeChanged+=(_,_)=>ApplyLayout();
             ApplyLayout();
             orders=initial.Orders;Filter();

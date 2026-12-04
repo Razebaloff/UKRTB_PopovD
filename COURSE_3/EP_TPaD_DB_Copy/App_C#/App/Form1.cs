@@ -118,13 +118,21 @@ namespace LP_PopovD_App
             }
             languagePicker.Items.AddRange(UiLanguage.Names);
             languagePicker.SelectedIndex=UiLanguage.Index;
-            languagePicker.SelectedIndexChanged+=(_,_)=>
+            languagePicker.SelectedIndexChanged+=async (_,_)=>
             {
+                if(Busy)return;
                 UiLanguage.Select(languagePicker.SelectedIndex);
                 void RefreshInputs(Control root){foreach(Control c in root.Controls){if(c is CapsuleInput input)input.RefreshLanguage();RefreshInputs(c);}}
                 RefreshInputs(this);
                 LayoutSceneControls();Invalidate(true);
                 foreach(Control c in Controls)c.Invalidate(true);
+                if(shown&&surfaces!=null)
+                {
+                    loginEffects?.Dispose();loginEffects=null;
+                    sceneCache=null;
+                    var old=surfaces;surfaces=new SceneSurfaceCache(ClientSize);old.Dispose();
+                    loading=true;HideScreenControls();await LoadSceneAsync();
+                }
             };
             languagePicker.AccessibleName="Language / Язык";Controls.Add(languagePicker);
             InitializeProfileSections();
@@ -580,7 +588,7 @@ namespace LP_PopovD_App
                     using Font font = new(RinkTypography.FamilyName, 22, FontStyle.Bold, GraphicsUnit.Pixel);
                     using SolidBrush ink = new(Color.White);
                     using StringFormat format = new() { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-                    graphics.DrawString(authStatus.Length == 0 ? "ЗАГРУЗКА…" : authStatus, font, ink, ClientRectangle, format);
+                    graphics.DrawString(UiLanguage.T(authStatus.Length == 0 ? "ЗАГРУЗКА…" : authStatus), font, ink, ClientRectangle, format);
                 }
                 graphics.Restore(saved);
                 return;
@@ -603,7 +611,7 @@ namespace LP_PopovD_App
                 using Font font = new(RinkTypography.FamilyName, 17, FontStyle.Regular, GraphicsUnit.Pixel);
                 using SolidBrush ink = new(Color.FromArgb(255, 223, 178));
                 using StringFormat format = new() { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-                graphics.DrawString(authStatus, font, ink,
+                graphics.DrawString(UiLanguage.T(authStatus), font, ink,
                     screen == AppScreen.Login ? JerseyDrawing.LoginStatusBounds : JerseyDrawing.StatusBounds, format);
             }
             DrawProfileMessage(graphics,sourceBounds);

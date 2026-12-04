@@ -16,7 +16,7 @@ namespace LP_PopovD_App
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,88));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,76));
             var title=new Label{Text=heading,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Font=headerFont};
-            var body=new Label{Text=message,AutoSize=true,TextAlign=ContentAlignment.MiddleCenter,Font=bodyFont,MaximumSize=new Size(650,0),Margin=new Padding(16)};
+            var body=new Label{Text=UiLanguage.T(message),AutoSize=true,TextAlign=ContentAlignment.MiddleCenter,Font=bodyFont,MaximumSize=new Size(650,0),Margin=new Padding(16)};
             var scroll=new Panel{Dock=DockStyle.Fill,AutoScroll=true};
             scroll.Controls.Add(body);
             void CenterBody()
@@ -73,6 +73,7 @@ namespace LP_PopovD_App
                 // Prepare the entire embedded page before replacing the visible screen.
                 host.Visible=false;Controls.Add(host);
                 IceControlTheme.Apply(content);
+                UiLocalization.Apply(content);
                 content.Show();host.PerformLayout();content.PerformLayout();
                 foreach (var item in previousEnabled) { item.Control.Enabled = false; item.Control.Visible = false; }
                 host.BringToFront();host.Visible=true;

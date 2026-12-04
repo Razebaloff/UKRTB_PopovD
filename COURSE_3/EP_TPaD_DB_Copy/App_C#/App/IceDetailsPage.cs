@@ -64,16 +64,16 @@ namespace LP_PopovD_App
         {
             Append(new Label{Text=UiLanguage.T(text),AutoSize=true,Font=sectionFont,ForeColor=Muted,Margin=new Padding(5,18,5,6),Dock=DockStyle.Top});
         }
-        internal void AddField(string title,string value)=>AddFieldCore(title,value,null);
+        internal void AddField(string title,string value,bool localizeValue=true)=>AddFieldCore(title,value,null,localizeValue);
         internal void AddRule(string title,string value,int kind)=>AddFieldCore(title,value,kind);
-        private void AddFieldCore(string title,string value,int? kind)
+        private void AddFieldCore(string title,string value,int? kind,bool localizeValue=true)
         {
             var card=new TableLayoutPanel{AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Dock=DockStyle.Top,
                 ColumnCount=1,RowCount=2,BackColor=Surface,Padding=new Padding(18,12,18,14),Margin=new Padding(0,3,0,7)};
             card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             card.RowStyles.Add(new RowStyle(SizeType.AutoSize));card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var label=new Label{Text=UiLanguage.T(title),AutoSize=true,Font=labelFont,ForeColor=Muted,Dock=DockStyle.Top,UseMnemonic=false,Margin=new Padding(0,0,0,4)};
-            var body=new Label{Text=UiLanguage.T(value),AutoSize=true,Font=valueFont,ForeColor=Ink,Dock=DockStyle.Top,UseMnemonic=false,Margin=Padding.Empty};
+            var body=new Label{Text=localizeValue?UiLanguage.T(value):value,AutoSize=true,Font=valueFont,ForeColor=Ink,Dock=DockStyle.Top,UseMnemonic=false,Margin=Padding.Empty};
             values.Add(label);values.Add(body);
             card.Controls.Add(label,0,0);card.Controls.Add(body,0,1);
             if(kind.HasValue)
