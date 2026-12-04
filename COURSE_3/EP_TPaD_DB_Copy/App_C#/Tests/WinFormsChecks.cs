@@ -217,6 +217,9 @@ internal static class WinFormsChecks
             var labels=Descendants(dialog).OfType<Label>().Select(l=>l.Text).ToArray();
             bool first=labels.Any(x=>x.Contains("4 × 6 м")),second=labels.Any(x=>x.Contains("4 × 10 м"));
             if(first!=((zone&1)!=0)||second!=((zone&2)!=0))throw new InvalidOperationException("Incorrect rental zone dimensions.");
+            if(!new[]{"КОНУСЫ","ШАЙБЫ","ШАРИКИ"}.All(labels.Contains)||
+                !labels.Any(l=>l==100m.ToString("N2")+" ₽")||labels.Any(l=>l.Contains("учебный тариф")))
+                throw new InvalidOperationException("Incorrect rental price or inventory grouping.");
             if(!Descendants(dialog).OfType<IceDetailsPage>().Single().HasScrollableContent||
                 labels.Any(x=>x.Contains("Количество указано для центра"))||
                 Descendants(dialog).OfType<Button>().Count(b=>b.Text.EndsWith("шт.  ›"))!=11||
@@ -311,6 +314,35 @@ internal static class WinFormsChecks
             for(int y=0;y<first.Height&&!changed;y+=7)for(int x=0;x<first.Width;x+=7)
                 if(first.GetPixel(x,y)!=second.GetPixel(x,y)){changed=true;break;}
             if(!changed)throw new InvalidOperationException("Static rule clip: "+i);
+            checkedFiles++;
+        }
+        for(int i=1;i<=4;i++)
+        {
+            using var stream=assembly.GetManifestResourceStream($"LP_PopovD_App.Assets.Author{i:00}.jpg")
+                ??throw new InvalidOperationException("Missing author photo: "+i);
+            using var photo=Image.FromStream(stream,true,true);
+            if(photo.Width!=1536||photo.Height!=1536)throw new InvalidOperationException("Author photo dimensions changed.");
+            checkedFiles++;
+        }
+        using(var info=new InformationPanel())
+        {
+            if(Descendants(info).OfType<PictureBox>().Count(p=>p.Image!=null)!=4)
+                throw new InvalidOperationException("Author gallery must display all four images.");
+            if(!Descendants(info).OfType<Label>().Any(l=>l.Text.Contains("Alga Cup Казань")))
+                throw new InvalidOperationException("Author information missing.");
+            checkedFiles+=2;
+        }
+        for(int i=0;i<8;i++)
+        {
+            using var first=new Bitmap(600,180);
+            using var second=new Bitmap(600,180);
+            using var font=new Font("Arial",10);
+            using(var g=Graphics.FromImage(first))RentalRuleDiagram.Draw(g,new Rectangle(0,0,600,160),i,0.2,font);
+            using(var g=Graphics.FromImage(second))RentalRuleDiagram.Draw(g,new Rectangle(0,0,600,160),i,2.8,font);
+            bool changed=false;
+            for(int y=0;y<160&&!changed;y+=3)for(int x=0;x<600;x+=3)
+                if(first.GetPixel(x,y)!=second.GetPixel(x,y)){changed=true;break;}
+            if(!changed)throw new InvalidOperationException("Rule demonstration is static: "+i);
             checkedFiles++;
         }
         foreach(string name in new[]{"cone","puck0","puck1","puck2","ball0","ball1"})

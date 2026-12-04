@@ -39,7 +39,10 @@ namespace LP_PopovD_App
             AddLabel("Адрес и запись",true);
             AddLabel("Уфа, ул. Авроры, 17/2\nЕжедневно с 09:00 до 23:00, по записи\n+7 (917) 364-89-99\nterritorihockey@mail.ru");
             AddLabel("АВТОР ПРИЛОЖЕНИЯ",true);
-            AddLabel("Серебряный призер первенства ПФО\nСеребряный и бронзовый призер турнира Alga Cup Казань\nТренер\nСамый лучший игрок в мире.");
+            AddLabel("Серебряный призер первенства ПФО");
+            AddLabel("Серебряный и бронзовый призер турнира Alga Cup Казань");
+            AddLabel("Тренер");
+            AddLabel("Самый лучший игрок в мире.");
             AddLabel("Фотографии автора",true);
             var gallery=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=2,RowCount=2,Margin=new Padding(0,4,0,12)};
             gallery.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));gallery.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
