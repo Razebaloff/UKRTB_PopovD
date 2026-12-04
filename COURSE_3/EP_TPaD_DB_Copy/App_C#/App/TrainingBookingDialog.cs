@@ -23,14 +23,18 @@ namespace LP_PopovD_App
             page.AddInlineAction("ПРАВИЛА",OpenRules);
             page.AddField("Отмена бронирования","За 24 часа и более — без удержания. Менее чем за 24 часа до начала — расчётное удержание 20% стоимости заказа (учебная версия). Фактическое удержание допускается только в пределах подтверждённых расходов по закону.");
             page.AddField("Арендатор",tenant);
-            page.AddField("Стоимость",quote.HasValue?$"{quote.Value:N2} ₽ — учебный тариф, без оплаты":"Учебная версия, без оплаты");
+            page.AddField("Стоимость",quote.HasValue?$"{quote.Value:N2} ₽":"Не указана");
             page.AddSection("СПОРТИВНЫЙ ИНВЕНТАРЬ");
             page.AddField("Комплект на одну тренировочную зону","Весь указанный инвентарь предоставляется на одну тренировочную зону на протяжении всего 60-минутного сеанса.");
-            foreach(var item in RentalInventory.Items)
+            foreach(var category in new[]{"Конусы","Шайбы","Шарики"})
             {
-                var captured=item;
-                string name=item.Name+(item.Name.StartsWith("Шайбы")||item.Name.StartsWith("Шарики")?" · "+item.Description:"");
-                page.AddInlineAction(name+"  ·  "+item.Count+" шт.  ›",()=>OpenInventory(captured));
+                page.AddSection(category.ToUpperInvariant());
+                foreach(var item in RentalInventory.Items.Where(item=>item.Name.StartsWith(category,StringComparison.Ordinal)))
+                {
+                    var captured=item;
+                    string name=item.Name+(category!="Конусы"?" · "+item.Description:"");
+                    page.AddInlineAction(name+"  ·  "+item.Count+" шт.  ›",()=>OpenInventory(captured));
+                }
             }
             var cancel=page.AddAction("НАЗАД",false,()=>{DialogResult=DialogResult.Cancel;Close();});
             var confirm=page.AddAction("ПОДТВЕРДИТЬ БРОНЬ",true,()=>{DialogResult=DialogResult.OK;Close();});

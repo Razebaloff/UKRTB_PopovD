@@ -423,7 +423,7 @@ namespace LP_PopovD_App
                 decimal fee=CancellationPolicy.Estimate(x.Price,x.Date.Date.Add(TrainingSchedule.Slots[x.Slot].Start.ToTimeSpan()),now);
                 feeInfo=$"\nРасчётное удержание: {fee:N2} ₽. Менее 24 часов — 20%. Реальные платежи не выполняются.";
             }
-            if(FindForm() is not Form1 host || !await host.ConfirmInternalAsync($"{verb}?\n{x.Date:dd.MM.yyyy} · {TrainingSchedule.Slots[x.Slot].Label} · {Zones(x.Zones)}\nID: {x.Id}{feeInfo}"))return;
+            if(FindForm() is not Form1 host || !await host.ConfirmInternalAsync($"Дата: {x.Date:dd.MM.yyyy}\nСеанс: {TrainingSchedule.Slots[x.Slot].Label}\n{Zones(x.Zones)}\nСтоимость: {x.Price:N2} ₽\nID заказа: {x.Id}{feeInfo}",verb.ToUpperInvariant()))return;
             await Task.Run(()=>db.Change(login,x.Id,action));await ReloadAsync();
             string success=action switch {"delete"=>"Заказ удалён.","cancel"=>"Заказ отменён.","confirm"=>"Заказ подтверждён.",_=>"Операция выполнена."};
             hint.Text=success;
