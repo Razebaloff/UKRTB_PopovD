@@ -32,10 +32,10 @@ namespace LP_PopovD_App
         }
         private AppScreen ordersReturnScreen=AppScreen.Menu;
         private bool EmbeddedBusy=>embeddedSection is PasswordChangePanel {IsBusy:true} or OrdersPanel {IsBusy:true};
-        private static bool IsEmbeddedScreen(AppScreen target)=>target is AppScreen.PasswordChange or AppScreen.VerifyContact or AppScreen.Orders or AppScreen.OrderHistory;
+        private static bool IsEmbeddedScreen(AppScreen target)=>target is AppScreen.PasswordChange or AppScreen.VerifyContact or AppScreen.Orders or AppScreen.OrderHistory or AppScreen.Information;
         private void LayoutEmbeddedSection()
         {
-            if(embeddedSection!=null)embeddedSection.Bounds=screen is AppScreen.Orders or AppScreen.OrderHistory?ClientRectangle:ToPixels(new RectangleF(260,188,1080,505));
+            if(embeddedSection!=null)embeddedSection.Bounds=screen is AppScreen.Orders or AppScreen.OrderHistory or AppScreen.Information?ClientRectangle:ToPixels(new RectangleF(260,188,1080,505));
         }
         private void ClearEmbeddedSection()
         {
@@ -50,6 +50,11 @@ namespace LP_PopovD_App
         }
         private async Task<UserControl> CreateEmbeddedSectionAsync(AppScreen target,string? verifyChannel,Guid? selectedOrder)
         {
+            if(target==AppScreen.Information)
+            {
+                var info=new InformationPanel(()=>_ = NavigateAsync(AppScreen.Menu,Center(informationButton)),OpenInformationLink);
+                return info;
+            }
             string login=authenticatedLogin??throw new InvalidOperationException("Войдите в систему.");
             long id=authenticatedAccountId??throw new InvalidOperationException("Войдите в систему.");
             if(target is AppScreen.Orders or AppScreen.OrderHistory)

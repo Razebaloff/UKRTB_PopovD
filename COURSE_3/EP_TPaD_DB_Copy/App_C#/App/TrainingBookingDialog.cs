@@ -5,6 +5,7 @@ namespace LP_PopovD_App
         private readonly string tenant;
         private readonly IceDetailsPage page;
         private IceDetailsPage? childPage;
+        private readonly Stack<IceDetailsPage> parents=new();
         internal string Tenant => tenant;
 
         internal TrainingBookingDialog(DateTime date,TrainingSlot slot,int zones,string suggestedTenant,decimal? quote=null)
@@ -28,13 +29,8 @@ namespace LP_PopovD_App
             page.AddField("Комплект на одну тренировочную зону","Весь указанный инвентарь предоставляется на одну тренировочную зону на протяжении всего 60-минутного сеанса.");
             foreach(var category in new[]{"Конусы","Шайбы","Шарики"})
             {
-                page.AddSection(category.ToUpperInvariant());
-                foreach(var item in RentalInventory.Items.Where(item=>item.Name.StartsWith(category,StringComparison.Ordinal)))
-                {
-                    var captured=item;
-                    string name=item.Name+(category!="Конусы"?" · "+item.Description:"");
-                    page.AddInlineAction(name+"  ·  "+item.Count+" шт.  ›",()=>OpenInventory(captured));
-                }
+                var captured=category;
+                page.AddInlineAction(category.ToUpperInvariant(),()=>OpenCategory(captured));
             }
             var cancel=page.AddAction("НАЗАД",false,()=>{DialogResult=DialogResult.Cancel;Close();});
             var confirm=page.AddAction("ПОДТВЕРДИТЬ БРОНЬ",true,()=>{DialogResult=DialogResult.OK;Close();});
@@ -43,18 +39,39 @@ namespace LP_PopovD_App
         }
         private void ShowChild(IceDetailsPage child)
         {
-            CloseChild();
+            var current=childPage??page;
+            parents.Push(current);
             childPage=child;
-            child.AddAction("НАЗАД К ДЕТАЛЯМ АРЕНДЫ",false,CloseChild);
+            child.AddAction("НАЗАД",false,CloseChild);
             child.Visible=false;Controls.Add(child);child.PerformLayout();
-            child.BringToFront();child.Visible=true;page.Visible=false;
+            child.BringToFront();current.Visible=false;child.Visible=true;
+            AcceptButton=null;CancelButton=null;
             child.SelectNextControl(null,true,true,true,true);
         }
         private void CloseChild()
         {
             if(childPage==null)return;
-            var old=childPage;childPage=null;
-            page.Visible=true;page.BringToFront();Controls.Remove(old);old.Dispose();
+            var old=childPage;var previous=parents.Pop();
+            childPage=ReferenceEquals(previous,page)?null:previous;
+            previous.Visible=true;previous.BringToFront();Controls.Remove(old);old.Dispose();
+            if(childPage==null)
+            {
+                var buttons=page.Controls.Cast<Control>().SelectMany(c=>c.Controls.Cast<Control>()).OfType<Button>().ToArray();
+                AcceptButton=buttons.FirstOrDefault(b=>b.Text=="ПОДТВЕРДИТЬ БРОНЬ");
+                CancelButton=buttons.FirstOrDefault(b=>b.Text=="НАЗАД");
+            }
+            previous.SelectNextControl(null,true,true,true,true);
+        }
+        private void OpenCategory(string category)
+        {
+            var list=new IceDetailsPage(category.ToUpperInvariant(),760);
+            foreach(var item in RentalInventory.Items.Where(item=>item.Name.StartsWith(category,StringComparison.Ordinal)))
+            {
+                var captured=item;
+                string name=item.Name+(category!="Конусы"?" · "+item.Description:"");
+                list.AddInlineAction(name+"  ·  "+item.Count+" шт.  ›",()=>OpenInventory(captured));
+            }
+            ShowChild(list);
         }
         protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
         {

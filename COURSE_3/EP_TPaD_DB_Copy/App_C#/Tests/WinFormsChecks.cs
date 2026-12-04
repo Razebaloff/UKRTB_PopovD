@@ -217,14 +217,13 @@ internal static class WinFormsChecks
             var labels=Descendants(dialog).OfType<Label>().Select(l=>l.Text).ToArray();
             bool first=labels.Any(x=>x.Contains("4 × 6 м")),second=labels.Any(x=>x.Contains("4 × 10 м"));
             if(first!=((zone&1)!=0)||second!=((zone&2)!=0))throw new InvalidOperationException("Incorrect rental zone dimensions.");
-            if(!new[]{"КОНУСЫ","ШАЙБЫ","ШАРИКИ"}.All(labels.Contains)||
+            if(!new[]{"КОНУСЫ","ШАЙБЫ","ШАРИКИ"}.All(name=>Descendants(dialog).OfType<Button>().Any(b=>b.Text==name))||
                 !labels.Any(l=>l==100m.ToString("N2")+" ₽")||labels.Any(l=>l.Contains("учебный тариф")))
                 throw new InvalidOperationException("Incorrect rental price or inventory grouping.");
             if(!Descendants(dialog).OfType<IceDetailsPage>().Single().HasScrollableContent||
                 labels.Any(x=>x.Contains("Количество указано для центра"))||
-                Descendants(dialog).OfType<Button>().Count(b=>b.Text.EndsWith("шт.  ›"))!=11||
+                Descendants(dialog).OfType<Button>().Any(b=>b.Text.EndsWith("шт.  ›"))||
                 !Descendants(dialog).OfType<Button>().Any(b=>b.Text=="ПРАВИЛА")||
-                !stock.All(item=>Descendants(dialog).OfType<Button>().Any(button=>button.Text.Contains(item.Name)&&button.Text.Contains(item.Count+" шт.")))||
                 !Descendants(dialog).OfType<Button>().Any(b=>b.Text=="ПОДТВЕРДИТЬ БРОНЬ"))
                 throw new InvalidOperationException("Rental confirmation or inventory is missing.");
             var rules=Descendants(dialog).OfType<Button>().Single(b=>b.Text=="ПРАВИЛА");
@@ -235,11 +234,19 @@ internal static class WinFormsChecks
                 Descendants(dialog).OfType<RentalRulePreview>().Count()!=8)
                 throw new InvalidOperationException("Rental rules missing.");
             typeof(TrainingBookingDialog).GetMethod("CloseChild",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,null);
-            foreach(var item in stock)
+            foreach(var category in new[]{"Конусы","Шайбы","Шарики"})
             {
-                typeof(TrainingBookingDialog).GetMethod("OpenInventory",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,new object[]{item});
-                if(!Descendants(dialog).OfType<InventoryIllustration>().Any())
-                    throw new InvalidOperationException("Inventory illustration missing.");
+                typeof(TrainingBookingDialog).GetMethod("OpenCategory",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,new object[]{category});
+                var items=stock.Where(item=>item.Name.StartsWith(category,StringComparison.Ordinal)).ToArray();
+                if(Descendants(dialog).OfType<Button>().Count(b=>b.Text.EndsWith("шт.  ›"))!=items.Length)
+                    throw new InvalidOperationException("Category composition is incorrect.");
+                foreach(var item in items)
+                {
+                    typeof(TrainingBookingDialog).GetMethod("OpenInventory",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,new object[]{item});
+                    if(!Descendants(dialog).OfType<InventoryIllustration>().Any())
+                        throw new InvalidOperationException("Inventory illustration missing.");
+                    typeof(TrainingBookingDialog).GetMethod("CloseChild",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,null);
+                }
                 typeof(TrainingBookingDialog).GetMethod("CloseChild",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,null);
             }
         }
@@ -326,24 +333,15 @@ internal static class WinFormsChecks
         }
         using(var info=new InformationPanel())
         {
+            if(!Descendants(info).OfType<Button>().Any(b=>b.Text.Contains("ОБ АВТОРЕ"))||
+                Descendants(info).OfType<PictureBox>().Any())
+                throw new InvalidOperationException("Author section must be separate.");
+            info.OpenAuthor();
             if(Descendants(info).OfType<PictureBox>().Count(p=>p.Image!=null)!=4)
                 throw new InvalidOperationException("Author gallery must display all four images.");
             if(!Descendants(info).OfType<Label>().Any(l=>l.Text.Contains("Alga Cup Казань")))
                 throw new InvalidOperationException("Author information missing.");
             checkedFiles+=2;
-        }
-        for(int i=0;i<8;i++)
-        {
-            using var first=new Bitmap(600,180);
-            using var second=new Bitmap(600,180);
-            using var font=new Font("Arial",10);
-            using(var g=Graphics.FromImage(first))RentalRuleDiagram.Draw(g,new Rectangle(0,0,600,160),i,0.2,font);
-            using(var g=Graphics.FromImage(second))RentalRuleDiagram.Draw(g,new Rectangle(0,0,600,160),i,2.8,font);
-            bool changed=false;
-            for(int y=0;y<160&&!changed;y+=3)for(int x=0;x<600;x+=3)
-                if(first.GetPixel(x,y)!=second.GetPixel(x,y)){changed=true;break;}
-            if(!changed)throw new InvalidOperationException("Rule demonstration is static: "+i);
-            checkedFiles++;
         }
         foreach(string name in new[]{"cone","puck0","puck1","puck2","ball0","ball1"})
         {

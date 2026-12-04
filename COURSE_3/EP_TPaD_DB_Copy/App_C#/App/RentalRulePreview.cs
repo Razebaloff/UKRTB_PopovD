@@ -15,22 +15,41 @@ namespace LP_PopovD_App
         private bool playing;
         internal RentalRulePreview(int kind)
         {
-            this.kind=Math.Clamp(kind,0,Captions.Length-1);Height=350;
+            this.kind=Math.Clamp(kind,0,Captions.Length-1);Height=310;
             SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
-            // Load local embedded media only. No HTTP, no relayout on hover.
+            // Embedded real motion footage, automatic playback while the page is visible.
             clipStream=typeof(RentalRulePreview).Assembly.GetManifestResourceStream("LP_PopovD_App.Media.rule"+this.kind+".gif");
             if(clipStream!=null)
             {
                 try{clip=Image.FromStream(clipStream);dimension=new FrameDimension(clip.FrameDimensionsList[0]);frameCount=clip.GetFrameCount(dimension);}
                 catch(ArgumentException){clip?.Dispose();clip=null;clipStream.Dispose();clipStream=null;}
             }
-            timer.Tick+=(_,_)=>{if(Visible&&playing)Invalidate();else Stop();};
+            timer.Tick+=(_,_)=>
+            {
+                if(!Visible||!playing){Stop();return;}
+                // Do not decode frames outside the visible scroll viewport.
+                if(IsInViewport())Invalidate();
+            };
+        }
+        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);if(Visible)Start();}
+        protected override void OnVisibleChanged(EventArgs e){base.OnVisibleChanged(e);if(IsHandleCreated&&Visible)Start();else Stop();}
+        protected override void OnHandleDestroyed(EventArgs e){Stop();base.OnHandleDestroyed(e);}
+        private bool IsInViewport()
+        {
+            var bounds=RectangleToScreen(ClientRectangle);
+            for(Control? p=Parent;p!=null;p=p.Parent)
+            {
+                if(!p.Visible)return false;
+                bounds=Rectangle.Intersect(bounds,p.RectangleToScreen(p.ClientRectangle));
+                if(bounds.IsEmpty)return false;
+            }
+            return true;
         }
         internal void Start()
         {
             if(playing)return;
             playing=true;clock.Restart();frame=-1;
-            timer.Start();
+            if(clip!=null&&frameCount>1)timer.Start();
             Invalidate();
         }
         internal void Stop()
@@ -42,18 +61,17 @@ namespace LP_PopovD_App
         {
             var g=e.Graphics;g.Clear(IceDetailsPage.Background);
             if(Width<4||Height<4)return;
-            if(playing&&clip!=null&&dimension!=null&&frameCount>1)
+            if(clip!=null&&dimension!=null&&frameCount>0)
             {
-                int next=(int)(clock.ElapsedMilliseconds/50%frameCount);
+                int next=playing?(int)(clock.ElapsedMilliseconds/50%frameCount):Math.Max(0,frame);
                 if(next!=frame){clip.SelectActiveFrame(dimension,next);frame=next;}
-                var r=new Rectangle(0,0,Width,Math.Max(1,Height-202));
+                var r=new Rectangle(0,0,Width,Math.Max(1,Height-32));
                 float scale=Math.Min(r.Width/(float)clip.Width,r.Height/(float)clip.Height);
                 float w=clip.Width*scale,h=clip.Height*scale;
                 g.InterpolationMode=InterpolationMode.HighQualityBilinear;
                 g.DrawImage(clip,new RectangleF((Width-w)/2,(r.Height-h)/2,w,h));
             }
-            else TextRenderer.DrawText(g,clip==null?"Локальный видеоролик не установлен":"Наведите курсор для просмотра видеопримера",Font,new Rectangle(4,4,Math.Max(1,Width-8),Math.Max(1,Height-202)),IceDetailsPage.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak);
-            RentalRuleDiagram.Draw(g,new Rectangle(8,Height-196,Math.Max(1,Width-16),160),kind,playing?clock.Elapsed.TotalSeconds:0,Font);
+            else TextRenderer.DrawText(g,"Локальный видеоролик не установлен",Font,new Rectangle(4,4,Math.Max(1,Width-8),Math.Max(1,Height-32)),IceDetailsPage.Muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.WordBreak);
             TextRenderer.DrawText(g,Captions[kind],Font,new Rectangle(12,Height-30,Math.Max(1,Width-24),28),IceDetailsPage.Ink,TextFormatFlags.HorizontalCenter|TextFormatFlags.EndEllipsis);
         }
         protected override void Dispose(bool disposing)

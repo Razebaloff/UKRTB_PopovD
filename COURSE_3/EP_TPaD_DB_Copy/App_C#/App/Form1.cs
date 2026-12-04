@@ -44,8 +44,6 @@ namespace LP_PopovD_App
         private readonly CapsuleInput loginInput, passwordInput, emailInput, codeInput;
         private readonly RememberCheckBox rememberCheck;
         private readonly CapsuleButton submitButton, backButton;
-        private readonly InformationPanel informationPanel;
-        private readonly CapsuleButton mapButton, siteButton;
         private readonly ScheduleBoard scheduleBoard;
         private AppScreen scheduleReturnScreen = AppScreen.Entry;
         private string authStatus = "", rememberedLogin = "", successLogin = "";
@@ -108,14 +106,11 @@ namespace LP_PopovD_App
             { Text = "НАЗАД", TabIndex = 5, AccessibleName = "Назад" };
             myOrdersButton = new CapsuleButton { Text = "МОИ ЗАКАЗЫ", AccessibleName = "Мои заказы", Primary = true };
             loginSavedAccountsButton=new CapsuleButton{Text="СОХРАНЁННЫЕ АККАУНТЫ",AccessibleName="Сохранённые аккаунты"};
-            informationPanel = new InformationPanel();
-            mapButton = new CapsuleButton { Text = "ОТКРЫТЬ В ЯНДЕКС КАРТАХ", AccessibleName = "Открыть центр в Яндекс Картах", Primary = true };
-            siteButton = new CapsuleButton { Text = "САЙТ ЦЕНТРА", AccessibleName = "Открыть сайт центра" };
             scheduleBoard = new ScheduleBoard { TabIndex = 0 };
             scheduleBoard.OverlayPaint += PaintScheduleCracks;
             Controls.Add(scheduleBoard);
             foreach (Control control in new Control[] { loginInput, passwordInput, emailInput, codeInput, rememberCheck, submitButton, backButton,
-                informationPanel, mapButton, siteButton, myOrdersButton,loginSavedAccountsButton })
+                myOrdersButton,loginSavedAccountsButton })
             {
                 control.Visible = false;
                 Controls.Add(control);
@@ -487,8 +482,6 @@ namespace LP_PopovD_App
                 else if (button == addOtherAccount) action = AddOtherAccount;
                 else if (button == terminateSelectedAccount) action = TerminateSelectedAccount;
                 else if (button == myOrdersButton && IsAdministrator) action = OpenAccounts;
-                else if (button == mapButton) action = () => OpenInformationLink(InformationPanel.MapUrl);
-                else if (button == siteButton) action = () => OpenInformationLink(InformationPanel.SiteUrl);
                 feedbackSource = button;
                 loginEffects?.Pause();
                 HideScreenControls();
@@ -680,14 +673,6 @@ namespace LP_PopovD_App
             }
             rememberCheck.SetScale(scale);
             rememberCheck.Bounds = ToPixels(JerseyDrawing.RememberBounds);
-            if (screen == AppScreen.Information)
-            {
-                informationPanel.SetSceneBounds(ToPixels(InformationPanel.SceneBounds));
-                mapButton.SetScale(scale);
-                siteButton.SetScale(scale);
-                mapButton.Bounds = ToPixels(InformationPanel.MapBounds);
-                siteButton.Bounds = ToPixels(InformationPanel.SiteBounds);
-            }
             // Полноэкранное расписание без рамки поля и пустых полей
             // вокруг таблицы: занимает именно клиентскую область формы.
             scheduleBoard.Bounds = ClientRectangle;
@@ -746,7 +731,6 @@ namespace LP_PopovD_App
                 "administrator" => "рабочее место администратора",
                 _ => "главное меню"
             }) : "ТЕРРИТОРИЯ ХОККЕЯ";
-            informationPanel.Visible = mapButton.Visible = siteButton.Visible = screen == AppScreen.Information;
             scheduleBoard.Visible = schedule;
             if (schedule)
             {
@@ -762,9 +746,9 @@ namespace LP_PopovD_App
                 (screen == AppScreen.Registration && accounts.RegistrationCodeRequested);
             rememberCheck.Visible = screen == AppScreen.Login;
             loginSavedAccountsButton.Visible=screen==AppScreen.Login&&!loginFlow.CodeRequested&&deviceSessions.Accounts.Count>0;
-            backButton.Visible = !entry && screen is not (AppScreen.Orders or AppScreen.OrderHistory);
+            backButton.Visible = !entry && screen is not (AppScreen.Orders or AppScreen.OrderHistory or AppScreen.Information);
             ShowProfileSections();
-            if(embeddedSection!=null)embeddedSection.Visible=IsEmbeddedScreen(screen);
+            if(embeddedSection!=null){embeddedSection.Visible=IsEmbeddedScreen(screen);if(screen==AppScreen.Information)embeddedSection.BringToFront();}
             backButton.BringToFront();
             ShowMenuPuck(menu);
             navigationCover?.BringToFront();
@@ -797,12 +781,6 @@ namespace LP_PopovD_App
             {
                 scheduleBoard.TabIndex = 0;
                 backButton.TabIndex = 1;
-            }
-            else if (screen == AppScreen.Information)
-            {
-                mapButton.TabIndex = 0;
-                siteButton.TabIndex = 1;
-                backButton.TabIndex = 2;
             }
             else if(IsEmbeddedScreen(screen))
             {
@@ -849,8 +827,6 @@ namespace LP_PopovD_App
                 { rentButton, profileButton, informationButton, scheduleButton, myOrdersButton, backButton },
             AppScreen.Schedule => new Control[]
                 { scheduleBoard, backButton },
-            AppScreen.Information => new Control[]
-                { mapButton, siteButton, backButton },
             AppScreen.Profile or AppScreen.Account or AppScreen.SwitchAccount or AppScreen.RegistrationProfile => SectionTabOrder(),
             AppScreen.Registration when accounts.RegistrationCodeRequested => new Control[]
                 { loginInput, passwordInput, emailInput, codeInput, submitButton, backButton },
@@ -1152,7 +1128,6 @@ namespace LP_PopovD_App
             EnsureLoginEffects();
             if (screen == AppScreen.Entry) entryButton.Focus();
             else if (screen == AppScreen.Menu) (focusInformationOnReturn ? informationButton : rentButton).Focus();
-            else if (screen == AppScreen.Information) mapButton.Focus();
             else if(screen==AppScreen.RegistrationProfile)registrationFields[0].FocusInput();
             else if(screen==AppScreen.Profile)profileFields[0].FocusInput();
             else if(screen==AppScreen.Account)accountFields[0].FocusInput();
