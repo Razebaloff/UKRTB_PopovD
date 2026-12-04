@@ -8,6 +8,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.2.0" />
     <PackageReference Include="Npgsql" Version="10.0.0" />
     <PackageReference Include="PDFsharp-GDI" Version="6.2.4" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />

@@ -337,8 +337,10 @@ internal static class WinFormsChecks
                 Descendants(info).OfType<PictureBox>().Any())
                 throw new InvalidOperationException("Author section must be separate.");
             info.OpenAuthor();
-            if(Descendants(info).OfType<PictureBox>().Count(p=>p.Image!=null)!=4)
+            if(Descendants(info).OfType<PictureBox>().Count(p=>p.AccessibleName?.StartsWith("Фотография автора ")==true&&p.Image!=null)!=4)
                 throw new InvalidOperationException("Author gallery must display all four images.");
+            if(!Descendants(info).OfType<TeamPhotoCard>().Select(p=>p.SourceUrl).SequenceEqual(new[]{TeamPhotoCard.PpfoPhoto,TeamPhotoCard.UfoPhoto}))
+                throw new InvalidOperationException("Official team photographs are missing or incorrectly ordered.");
             if(!Descendants(info).OfType<Label>().Any(l=>l.Text.Contains("Alga Cup Казань")))
                 throw new InvalidOperationException("Author information missing.");
             checkedFiles+=2;

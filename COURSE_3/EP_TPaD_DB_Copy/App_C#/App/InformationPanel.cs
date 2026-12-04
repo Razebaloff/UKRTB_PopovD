@@ -66,6 +66,11 @@ namespace LP_PopovD_App
                 gallery.Controls.Add(photo,(i-1)%2,(i-1)/2);
             }
             details.AddIllustration(gallery);
+            details.AddSection("КОМАНДНЫЕ ФОТОГРАФИИ · САЛАВАТ ЮЛАЕВ 2008");
+            details.AddField("Первенство ППФО","Командная фотография из официальной карточки ФХР.");
+            details.AddIllustration(new TeamPhotoCard(TeamPhotoCard.PpfoPhoto, "Командная фотография ППФО",()=>openLink(TeamUrl)));
+            details.AddField("Первенство УФО","Командная фотография из архивной карточки ФХР.");
+            details.AddIllustration(new TeamPhotoCard(TeamPhotoCard.UfoPhoto, "Командная фотография УФО",()=>openLink(TeamArchiveUrl)));
             details.AddSection("ОФИЦИАЛЬНЫЕ ИСТОЧНИКИ");
             details.AddInlineAction("ФХР · КАРТОЧКА ИГРОКА",()=>openLink(PlayerUrl));
             details.AddInlineAction("ФХР · СОСТАВ КОМАНДЫ ППФО",()=>openLink(TeamUrl));
