@@ -208,16 +208,17 @@ internal static class WinFormsChecks
     private static int RentalDetailsChecks()
     {
         var stock=RentalInventory.Items;
-        if(stock.Count!=11||stock.Sum(x=>x.Count)!=570||stock.Take(3).Any(x=>x.Count!=50)||
-            stock.Skip(3).Take(2).Any(x=>x.Count!=100)||stock.Skip(5).Take(4).Any(x=>x.Count!=50)||stock.Skip(9).Any(x=>x.Count!=10))
+        if(stock.Count!=13||stock.Sum(x=>x.Count)!=574||stock.Take(3).Any(x=>x.Count!=50)||
+            stock.Skip(3).Take(2).Any(x=>x.Count!=100)||stock.Skip(5).Take(4).Any(x=>x.Count!=50)||stock.Skip(9).Take(2).Any(x=>x.Count!=10)||stock.Skip(11).Any(x=>x.Count!=2))
             throw new InvalidOperationException("Rental inventory quantities are incorrect.");
         foreach(int zone in new[]{1,2,3})
         {
             using var dialog=new TrainingBookingDialog(DateTime.Today.AddDays(1),TrainingSchedule.Slots[0],zone,"Тест",100m);
             var labels=Descendants(dialog).OfType<Label>().Select(l=>l.Text).ToArray();
+            if(Descendants(dialog).OfType<ZoneDimensionsView>().Count()!=1)throw new InvalidOperationException("Zone diagram missing.");
             bool first=labels.Any(x=>x.Contains("4 × 6 м")),second=labels.Any(x=>x.Contains("4 × 10 м"));
             if(first!=((zone&1)!=0)||second!=((zone&2)!=0))throw new InvalidOperationException("Incorrect rental zone dimensions.");
-            if(!new[]{"КОНУСЫ","ШАЙБЫ","ШАРИКИ"}.All(name=>Descendants(dialog).OfType<Button>().Any(b=>b.Text==name))||
+            if(!new[]{"КОНУСЫ","ШАЙБЫ","ШАРИКИ","ВОРОТА","ИМИТАТОРЫ ВРАТАРЯ"}.All(name=>Descendants(dialog).OfType<Button>().Any(b=>b.Text==name))||
                 !labels.Any(l=>l==100m.ToString("N2")+" ₽")||labels.Any(l=>l.Contains("учебный тариф")))
                 throw new InvalidOperationException("Incorrect rental price or inventory grouping.");
             if(!Descendants(dialog).OfType<IceDetailsPage>().Single().HasScrollableContent||
@@ -234,9 +235,21 @@ internal static class WinFormsChecks
                 Descendants(dialog).OfType<RentalRulePreview>().Count()!=8)
                 throw new InvalidOperationException("Rental rules missing.");
             typeof(TrainingBookingDialog).GetMethod("CloseChild",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,null);
-            foreach(var category in new[]{"Конусы","Шайбы","Шарики"})
+            foreach(var category in new[]{"Конусы","Шайбы","Шарики","Ворота","Имитаторы вратаря"})
             {
                 typeof(TrainingBookingDialog).GetMethod("OpenCategory",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,new object[]{category});
+                if(category=="Шайбы")
+                {
+                    foreach(var group in new[]{"Детские","Взрослые"})
+                    {
+                        typeof(TrainingBookingDialog).GetMethod("OpenPuckGroup",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,new object[]{group});
+                        if(Descendants(dialog).OfType<Button>().Count(b=>b.Text.EndsWith("шт.  ›"))!=3)
+                            throw new InvalidOperationException("Puck age group is incorrect.");
+                        typeof(TrainingBookingDialog).GetMethod("CloseChild",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,null);
+                    }
+                    typeof(TrainingBookingDialog).GetMethod("CloseChild",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(dialog,null);
+                    continue;
+                }
                 var items=stock.Where(item=>item.Name.StartsWith(category,StringComparison.Ordinal)).ToArray();
                 if(Descendants(dialog).OfType<Button>().Count(b=>b.Text.EndsWith("шт.  ›"))!=items.Length)
                     throw new InvalidOperationException("Category composition is incorrect.");

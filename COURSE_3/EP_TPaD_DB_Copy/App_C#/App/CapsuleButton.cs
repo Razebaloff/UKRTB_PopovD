@@ -146,7 +146,8 @@ namespace LP_PopovD_App
                 FrostDrawing.DrawSpecks(g, ClientRectangle, frostSpecks,
                     FrostHoverAnimation.Seconds, ambient, false, protectCaption: Primary);
             if(Parent is Form1 rink)rink.DrawPuckUnderCaption(g,Bounds);
-            var labelKey = (ClientSize, Text, ForeColor.ToArgb(), Primary, fontPixels);
+            string caption=UiLanguage.T(Text);
+            var labelKey = (ClientSize, caption, ForeColor.ToArgb(), Primary, fontPixels);
             if (captionLayer == null || captionKey != labelKey)
             {
                 captionLayer?.Dispose();
@@ -162,15 +163,15 @@ namespace LP_PopovD_App
                     Alignment = StringAlignment.Center,
                     LineAlignment = StringAlignment.Center
                 };
-                float measured = label.MeasureString(Text, Font, new PointF(0, 0), center).Width;
+                float measured = label.MeasureString(caption, Font, new PointF(0, 0), center).Width;
                 if (measured > Width - 20)
                 {
                     using Font fitted = new(RinkTypography.FamilyName,
                         Math.Max(11, Font.Size * (Width - 20) / Math.Max(1, measured)),
                         FontStyle.Bold, GraphicsUnit.Pixel);
-                    label.DrawString(Text, fitted, ink, ClientRectangle, center);
+                    label.DrawString(caption, fitted, ink, ClientRectangle, center);
                 }
-                else label.DrawString(Text, Font, ink, ClientRectangle, center);
+                else label.DrawString(caption, Font, ink, ClientRectangle, center);
                 captionKey = labelKey;
             }
             // Размер надписи уже учитывает масштаб сцены: переносим

@@ -27,7 +27,7 @@ namespace LP_PopovD_App
             this.contentLimit=Math.Max(480,contentLimit);
             Dock=DockStyle.Fill;AutoScaleMode=AutoScaleMode.None;DoubleBuffered=true;
             BackColor=scroll.BackColor=actions.BackColor=Background;ForeColor=Ink;
-            heading.Text=title;heading.Font=headingFont;heading.ForeColor=Ink;
+            heading.Text=UiLanguage.T(title);heading.Font=headingFont;heading.ForeColor=Ink;
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             scroll.Controls.Add(cards);Controls.Add(scroll);Controls.Add(actions);Controls.Add(heading);
             scroll.SizeChanged+=(_,_)=>ResizeCards();
@@ -62,7 +62,7 @@ namespace LP_PopovD_App
         }
         internal void AddSection(string text)
         {
-            Append(new Label{Text=text,AutoSize=true,Font=sectionFont,ForeColor=Muted,Margin=new Padding(5,18,5,6),Dock=DockStyle.Top});
+            Append(new Label{Text=UiLanguage.T(text),AutoSize=true,Font=sectionFont,ForeColor=Muted,Margin=new Padding(5,18,5,6),Dock=DockStyle.Top});
         }
         internal void AddField(string title,string value)=>AddFieldCore(title,value,null);
         internal void AddRule(string title,string value,int kind)=>AddFieldCore(title,value,kind);
@@ -72,8 +72,8 @@ namespace LP_PopovD_App
                 ColumnCount=1,RowCount=2,BackColor=Surface,Padding=new Padding(18,12,18,14),Margin=new Padding(0,3,0,7)};
             card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             card.RowStyles.Add(new RowStyle(SizeType.AutoSize));card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            var label=new Label{Text=title,AutoSize=true,Font=labelFont,ForeColor=Muted,Dock=DockStyle.Top,UseMnemonic=false,Margin=new Padding(0,0,0,4)};
-            var body=new Label{Text=value,AutoSize=true,Font=valueFont,ForeColor=Ink,Dock=DockStyle.Top,UseMnemonic=false,Margin=Padding.Empty};
+            var label=new Label{Text=UiLanguage.T(title),AutoSize=true,Font=labelFont,ForeColor=Muted,Dock=DockStyle.Top,UseMnemonic=false,Margin=new Padding(0,0,0,4)};
+            var body=new Label{Text=UiLanguage.T(value),AutoSize=true,Font=valueFont,ForeColor=Ink,Dock=DockStyle.Top,UseMnemonic=false,Margin=Padding.Empty};
             values.Add(label);values.Add(body);
             card.Controls.Add(label,0,0);card.Controls.Add(body,0,1);
             if(kind.HasValue)

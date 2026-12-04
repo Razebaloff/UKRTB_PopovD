@@ -44,6 +44,7 @@ namespace LP_PopovD_App
         private readonly CapsuleInput loginInput, passwordInput, emailInput, codeInput;
         private readonly RememberCheckBox rememberCheck;
         private readonly CapsuleButton submitButton, backButton;
+        private readonly ComboBox languagePicker=new(){DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(21,51,75),ForeColor=Color.White};
         private readonly ScheduleBoard scheduleBoard;
         private AppScreen scheduleReturnScreen = AppScreen.Entry;
         private string authStatus = "", rememberedLogin = "", successLogin = "";
@@ -115,6 +116,15 @@ namespace LP_PopovD_App
                 control.Visible = false;
                 Controls.Add(control);
             }
+            languagePicker.Items.AddRange(UiLanguage.Names);
+            languagePicker.SelectedIndex=UiLanguage.Index;
+            languagePicker.SelectedIndexChanged+=(_,_)=>
+            {
+                UiLanguage.Select(languagePicker.SelectedIndex);
+                LayoutSceneControls();Invalidate(true);
+                foreach(Control c in Controls)c.Invalidate(true);
+            };
+            languagePicker.AccessibleName="Language / Язык";Controls.Add(languagePicker);
             InitializeProfileSections();
             InitializeMenuCanvas();
 
@@ -676,6 +686,7 @@ namespace LP_PopovD_App
             // Полноэкранное расписание без рамки поля и пустых полей
             // вокруг таблицы: занимает именно клиентскую область формы.
             scheduleBoard.Bounds = ClientRectangle;
+            languagePicker.Bounds=new Rectangle(Math.Max(8,ClientSize.Width-198),12,186,32);
             submitButton.Text = registration
                 ? (accounts.RegistrationCodeRequested ? "ЗАРЕГИСТРИРОВАТЬСЯ" : "ПРИСЛАТЬ КОД В SMS")
                 : loginFlow.CodeRequested ? "ВОЙТИ" : "ПРИСЛАТЬ КОД НА ЭЛ. ПОЧТУ";
@@ -724,6 +735,8 @@ namespace LP_PopovD_App
             entryButton.Visible = registrationButton.Visible = entryScheduleButton.Visible = entry;
             rentButton.Visible = profileButton.Visible = informationButton.Visible = scheduleButton.Visible = menu;
             myOrdersButton.Visible = menu && (IsOrdinaryUser || IsAdministrator);
+            languagePicker.Visible=entry||menu||auth;
+            if(languagePicker.Visible)languagePicker.BringToFront();
             Text = menu ? "ТЕРРИТОРИЯ ХОККЕЯ — " + (authenticatedRole switch
             {
                 "user" => "личный кабинет пользователя",

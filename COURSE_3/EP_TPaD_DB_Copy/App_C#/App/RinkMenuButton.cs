@@ -139,7 +139,7 @@ namespace LP_PopovD_App
             // Выполняем её при изменении текста/размера/нажатия, а
             // промежуточные кадры инея используют готовый прозрачный спрайт.
             if(Parent is Form1 rink)rink.DrawPuckUnderCaption(g,Bounds);
-            var labelKey = (ClientSize, Text, ForeColor.ToArgb(), pressed);
+            var labelKey = (ClientSize, UiLanguage.T(Text), ForeColor.ToArgb(), pressed);
             if (captionLayer == null || captionKey != labelKey)
             {
                 captionLayer?.Dispose();
@@ -174,7 +174,7 @@ namespace LP_PopovD_App
         protected virtual void DrawCaptionOnTop(Graphics g, bool down)
         {
             Color ink = down ? Color.FromArgb(9, 49, 96) : ForeColor;
-            RinkTypography.Draw(g, Text, new RectangleF(0, 0, Width, Height), ink);
+            RinkTypography.Draw(g, UiLanguage.T(Text), new RectangleF(0, 0, Width, Height), ink);
         }
 
         protected override void OnMouseEnter(EventArgs e)

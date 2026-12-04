@@ -4,6 +4,7 @@ namespace LP_PopovD_App
     {
         private readonly string tenant;
         private readonly IceDetailsPage page;
+        private readonly CapsuleButton rootConfirm,rootCancel;
         private IceDetailsPage? childPage;
         private readonly Stack<IceDetailsPage> parents=new();
         internal string Tenant => tenant;
@@ -21,19 +22,21 @@ namespace LP_PopovD_App
             if((zones&1)!=0)page.AddField("Зона 1","4 × 6 м  ·  24 м²");
             if((zones&2)!=0)page.AddField("Зона 2","4 × 10 м  ·  40 м²");
             if(zones==3)page.AddField("Общая площадь","64 м²");
+            page.AddIllustration(new ZoneDimensionsView(zones));
             page.AddInlineAction("ПРАВИЛА",OpenRules);
             page.AddField("Отмена бронирования","За 24 часа и более — без удержания. Менее чем за 24 часа до начала — расчётное удержание 20% стоимости заказа (учебная версия). Фактическое удержание допускается только в пределах подтверждённых расходов по закону.");
             page.AddField("Арендатор",tenant);
             page.AddField("Стоимость",quote.HasValue?$"{quote.Value:N2} ₽":"Не указана");
             page.AddSection("СПОРТИВНЫЙ ИНВЕНТАРЬ");
             page.AddField("Комплект на одну тренировочную зону","Весь указанный инвентарь предоставляется на одну тренировочную зону на протяжении всего 60-минутного сеанса.");
-            foreach(var category in new[]{"Конусы","Шайбы","Шарики"})
+            foreach(var category in new[]{"Конусы","Шайбы","Шарики","Ворота","Имитаторы вратаря"})
             {
                 var captured=category;
                 page.AddInlineAction(category.ToUpperInvariant(),()=>OpenCategory(captured));
             }
             var cancel=page.AddAction("НАЗАД",false,()=>{DialogResult=DialogResult.Cancel;Close();});
             var confirm=page.AddAction("ПОДТВЕРДИТЬ БРОНЬ",true,()=>{DialogResult=DialogResult.OK;Close();});
+            rootConfirm=confirm;rootCancel=cancel;
             confirm.Enabled=tenant.Length>0;
             Controls.Add(page);AcceptButton=confirm;CancelButton=cancel;
         }
@@ -56,16 +59,25 @@ namespace LP_PopovD_App
             previous.Visible=true;previous.BringToFront();Controls.Remove(old);old.Dispose();
             if(childPage==null)
             {
-                var buttons=page.Controls.Cast<Control>().SelectMany(c=>c.Controls.Cast<Control>()).OfType<Button>().ToArray();
-                AcceptButton=buttons.FirstOrDefault(b=>b.Text=="ПОДТВЕРДИТЬ БРОНЬ");
-                CancelButton=buttons.FirstOrDefault(b=>b.Text=="НАЗАД");
+                AcceptButton=rootConfirm;CancelButton=rootCancel;
             }
             previous.SelectNextControl(null,true,true,true,true);
         }
         private void OpenCategory(string category)
         {
-            var list=new IceDetailsPage(category.ToUpperInvariant(),760);
-            foreach(var item in RentalInventory.Items.Where(item=>item.Name.StartsWith(category,StringComparison.Ordinal)))
+            if(category=="Шайбы")
+            {
+                var age=new IceDetailsPage("ШАЙБЫ",760);
+                foreach(var group in new[]{"Детские","Взрослые"}){var captured=group;age.AddInlineAction(group.ToUpperInvariant(),()=>OpenPuckGroup(captured));}
+                ShowChild(age);return;
+            }
+            OpenCategoryItems(category,null);
+        }
+        private void OpenPuckGroup(string group)=>OpenCategoryItems("Шайбы",group);
+        private void OpenCategoryItems(string category,string? group)
+        {
+            var list=new IceDetailsPage(group==null?category.ToUpperInvariant():group.ToUpperInvariant(),760);
+            foreach(var item in RentalInventory.Items.Where(item=>item.Name.StartsWith(category,StringComparison.Ordinal)&&(group==null||item.Description==group)))
             {
                 var captured=item;
                 string name=item.Name+(category!="Конусы"?" · "+item.Description:"");
@@ -106,7 +118,17 @@ namespace LP_PopovD_App
             card.AddField("Материал",spec.Material);
             card.AddField("Размеры",spec.Size);
             card.AddField("Масса",spec.Weight);
-            card.AddField("Справочные данные",spec.Reference);
+            var match=System.Text.RegularExpressions.Regex.Match(spec.Reference,@"https://[^\s]+");
+            card.AddField("Справочные данные",match.Success?spec.Reference[..match.Index].TrimEnd(' ',':'):spec.Reference);
+            if(match.Success)
+            {
+                string url=match.Value;
+                card.AddInlineAction("ОТКРЫТЬ ИСТОЧНИК  ›",()=>
+                {
+                    try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true})?.Dispose();}
+                    catch(System.ComponentModel.Win32Exception){MessageBox.Show(this,url);}
+                });
+            }
             ShowChild(card);
         }
     }
