@@ -199,7 +199,7 @@ namespace LP_PopovD_App
         {
             using StringFormat format = new() { Alignment = alignment, LineAlignment = StringAlignment.Center,
                 Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-            g.DrawString(text, font, ink, r, format);
+            g.DrawString(UiLanguage.T(text), font, ink, r, format);
         }
 
         private TrainingBooking? At(DateTime date, int slot, int zone) =>

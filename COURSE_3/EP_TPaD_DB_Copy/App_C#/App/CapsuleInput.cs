@@ -28,6 +28,8 @@ namespace LP_PopovD_App
         }
 
         private readonly TabTextBox input = new();
+        private string sourcePlaceholder="";
+        internal void RefreshLanguage()=>input.PlaceholderText=UiLanguage.T(sourcePlaceholder);
         private Font? inputFont;
         private float textPixels;
         private IntPtr fabricBrush;
@@ -122,7 +124,7 @@ namespace LP_PopovD_App
             // Единственный визуальный элемент для ввода — настоящий
             // TextBox. Нативная подсказка заменяет перекрывающий Label,
             // который давал посторонние фрагменты по краям поля.
-            input.PlaceholderText = placeholder;
+            sourcePlaceholder=placeholder;RefreshLanguage();
             input.Enter += (_, _) => Invalidate();
             input.Leave += (_, _) => Invalidate();
             input.TextChanged += (_, _) =>

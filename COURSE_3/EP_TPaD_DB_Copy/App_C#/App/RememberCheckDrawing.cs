@@ -29,7 +29,7 @@ namespace LP_PopovD_App
             }
             using SolidBrush ink = new(Color.FromArgb(230, 242, 250));
             using StringFormat format = new() { LineAlignment = StringAlignment.Center };
-            g.DrawString("ЗАПОМНИТЬ МЕНЯ", font ?? fallback, ink,
+            g.DrawString(UiLanguage.T("ЗАПОМНИТЬ МЕНЯ"), font ?? fallback, ink,
                 new RectangleF(box.Right + 11 * s, bounds.Y, Math.Max(textWidth + 4 * s, bounds.Right - box.Right - 11 * s), bounds.Height), format);
         }
     }   

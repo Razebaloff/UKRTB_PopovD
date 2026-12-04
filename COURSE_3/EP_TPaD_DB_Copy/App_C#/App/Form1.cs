@@ -121,6 +121,8 @@ namespace LP_PopovD_App
             languagePicker.SelectedIndexChanged+=(_,_)=>
             {
                 UiLanguage.Select(languagePicker.SelectedIndex);
+                void RefreshInputs(Control root){foreach(Control c in root.Controls){if(c is CapsuleInput input)input.RefreshLanguage();RefreshInputs(c);}}
+                RefreshInputs(this);
                 LayoutSceneControls();Invalidate(true);
                 foreach(Control c in Controls)c.Invalidate(true);
             };

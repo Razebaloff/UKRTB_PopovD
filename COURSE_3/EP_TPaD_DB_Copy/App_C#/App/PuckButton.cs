@@ -22,7 +22,7 @@ namespace LP_PopovD_App
             float diameter = Math.Min(Width, Height);
             float dx = (Width - diameter) / 2;
             float dy = (Height - diameter) / 2;
-            RinkTypography.DrawPuckCaption(g, Text,
+            RinkTypography.DrawPuckCaption(g, UiLanguage.T(Text),
                 new RectangleF(dx + diameter * 10 / 330f,
                     dy + diameter * (down ? 12 : 10) / 330f,
                     diameter * 310 / 330f, diameter * 310 / 330f));

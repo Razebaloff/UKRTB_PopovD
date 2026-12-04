@@ -40,7 +40,7 @@ namespace LP_PopovD_App
                     LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap};
                 using var ink=new SolidBrush(Color.White);
                 g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                g.DrawString(text,Font,ink,ClientRectangle,format);
+                g.DrawString(UiLanguage.T(text),Font,ink,ClientRectangle,format);
             }
             protected override void OnMouseEnter(EventArgs e){hover=true;Invalidate();base.OnMouseEnter(e);}
             protected override void OnMouseLeave(EventArgs e){hover=down=false;Invalidate();base.OnMouseLeave(e);}
