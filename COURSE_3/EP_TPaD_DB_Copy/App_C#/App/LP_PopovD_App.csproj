@@ -18,7 +18,7 @@
     <InternalsVisibleTo Include="WinFormsChecks" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Assets\*.png;Assets\Author*.jpg" Exclude="Assets\IceFrame.png">
+    <EmbeddedResource Include="Assets\*.png;Assets\Author*.jpg;Assets\Team*.jpg;Assets\Team*.webp" Exclude="Assets\IceFrame.png">
       <LogicalName>LP_PopovD_App.Assets.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
