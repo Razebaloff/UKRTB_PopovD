@@ -1,11 +1,7 @@
 {
   "profiles": {
     "LP_PopovD_App": {
-      "commandName": "Project",
-      "environmentVariables": {
-        "HOCKEY_DB_CONNECTION": "Host=localhost;Port=5432;Database=MyDataBase;Username=hockey_app;Password=1234567890",
-        "HOCKEY_DEMO_VERIFICATION": "1"
-      }
+      "commandName": "Project"
     }
   }
 }
