@@ -45,14 +45,32 @@ internal static class Art
     }
     public static void Tree(Graphics g, float x, float y, float scale, Color foliage)
     {
-        Ellipse(g, Color.FromArgb(35, 0, 0, 0), x - 24 * scale, y - 8 * scale, 55 * scale, 16 * scale);
-        Fill(g, Color.FromArgb(72, 61, 48), x - 4 * scale, y - 38 * scale, 8 * scale, 40 * scale);
-        for (int i = 0; i < 3; i++)
+        var state = g.Save();
+        g.TranslateTransform(x, y); g.ScaleTransform(scale, scale);
+        Ellipse(g, Color.FromArgb(25, 0, 0, 0), -32, -11, 77, 25);
+        Ellipse(g, Color.FromArgb(53, 0, 0, 0), -22, -7, 57, 14);
+        Line(g, Color.FromArgb(74, 52, 39), 10, new(0, 1), new(-3, -27), new(1, -64));
+        Line(g, Color.FromArgb(141, 103, 65), 2.4f, new(-2, -2), new(-5, -27), new(-1, -53));
+        Line(g, Color.FromArgb(74, 52, 39), 5, new(-2, -34), new(-16, -48));
+        Line(g, Color.FromArgb(74, 52, 39), 5, new(-1, -42), new(17, -56));
+        Color Tone(float factor) => Color.FromArgb(Math.Clamp((int)(foliage.R * factor), 0, 255), Math.Clamp((int)(foliage.G * factor), 0, 255), Math.Clamp((int)(foliage.B * factor), 0, 255));
+        for (int i = 0; i < 4; i++)
         {
-            float top = y - (90 - i * 20) * scale, half = (19 + i * 7) * scale;
-            Polygon(g, foliage, new(x, top), new(x - half, top + 43 * scale), new(x + half, top + 43 * scale));
-            Line(g, Alpha(Cream, .08f), 1, new(x, top + 3), new(x - half + 5, top + 40 * scale));
+            float top = -93 + i * 15, half = 13 + i * 6;
+            var bounds = new RectangleF(-half, top, half * 2, 42);
+            using var brush = new LinearGradientBrush(bounds, Tone(1.38f - i * .06f), Tone(.57f), 55f);
+            using var shape = new GraphicsPath();
+            shape.AddClosedCurve([new PointF(0, top), new PointF(-half * .66f, top + 14), new PointF(-half, top + 30), new PointF(-half * .43f, top + 34), new PointF(0, top + 39), new PointF(half * .55f, top + 34), new PointF(half, top + 30), new PointF(half * .58f, top + 13)], .20f);
+            g.FillPath(brush, shape);
+            using var pen = new Pen(Tone(.7f), 1.2f);
+            g.DrawPath(pen, shape);
+            for (int j = 0; j < 5; j++)
+            {
+                float px = -half * .65f + j * half * .28f;
+                Line(g, Alpha(Tone(1.65f), .45f), 1, new(px, top + 22 + MathF.Abs(px) * .14f), new(px - 4, top + 28 + MathF.Abs(px) * .14f));
+            }
         }
+        g.Restore(state);
     }
     public static void Health(Graphics g, Vector2 p, float hp, float max, float width, Color c)
     {
@@ -102,6 +120,38 @@ internal static class Art
             Box(g, new(x - 7, y - 22, 14, 20), Ink, null, 5);
             Line(g, Gold, 2, new(x + 28, y - 4), new(x + 28, y - h - 12));
             Polygon(g, accent, new(x + 29, y - h - 12), new(x + 47, y - h - 7), new(x + 29, y - h + 3));
+        }
+        // Masonry and trim add depth to the original silhouettes.
+        if (kind is 1 or 3)
+        {
+            for (int row = 1; row <= level + 1; row++)
+            {
+                float sy = y - 10 - row * 6;
+                Line(g, Alpha(Ink, .30f), 1, new(x - 10, sy), new(x + 10, sy));
+                Line(g, Alpha(Cream, .20f), 1, new(x + (row % 2 == 0 ? -4 : 4), sy), new(x + (row % 2 == 0 ? -4 : 4), sy + 4));
+            }
+        }
+        else if (kind == 0)
+        {
+            for (int row = 0; row < 3; row++)
+            {
+                float sy = y - h - 17 + row * 6;
+                float half = 6 + row * 6;
+                Line(g, Alpha(Ink, .30f), 1, new(x - half, sy), new(x + half, sy));
+            }
+        }
+        if (level >= 3)
+        {
+            Line(g, Alpha(Gold, .75f), 2, new(x - 20, y - 12), new(x + 20, y - 12));
+            Ellipse(g, accent, x - 24, y - 16, 5, 5);
+            Ellipse(g, accent, x + 19, y - 16, 5, 5);
+        }
+        if (branch >= 0)
+        {
+            Color crest = branch == 0 ? Gold : Color.FromArgb(154, 198, 250);
+            Line(g, Ink, 2, new(x - 24, y - h + 4), new(x - 24, y - h - 20));
+            Polygon(g, crest, new(x - 24, y - h - 20), new(x - 39, y - h - 15), new(x - 24, y - h - 7));
+            Line(g, Alpha(Cream, .6f), 1, new(x - 36, y - h - 15), new(x - 25, y - h - 15));
         }
         for (int i = 0; i < level; i++) Ellipse(g, Gold, x - level * 4 + i * 8, y + 8, 5, 5);
         if (branch >= 0) Star(g, new(x + 23, y - 42), 7, branch == 0 ? Gold : Color.FromArgb(167, 190, 255));
