@@ -1,0 +1,124 @@
+ЛР 7-8. Вывод PostgreSQL 16.2 (psql). Значение NULL показано явно.
+Подготовка исходных данных
+BEGIN
+CREATE SCHEMA
+SET
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+COMMIT
+BEGIN
+SET
+INSERT 0 2
+INSERT 0 2
+INSERT 0 1
+INSERT 0 2
+INSERT 0 4
+INSERT 0 8
+COMMIT
+
+BEGIN
+SET
+CREATE TABLE
+INSERT 0 8
+Q01. Какие комнаты вмещают от восьми человек? Ожидаются 20, 40.
+id_conversation_room | room_code | capacity
+20 | Б-201 | 10
+40 | А-401 | 10
+(2 rows)
+Q02. Какие подтверждённые брони начинаются 12 октября? 101, 102, 104.
+id_booking | time_of_start
+101 | 2026-10-12 09:00:00
+102 | 2026-10-12 10:00:00
+104 | 2026-10-12 12:00:00
+(3 rows)
+Q03. Какие брони без темы? IS NULL: 102, 104, 106; сравнение с NULL: 0 строк.
+booking_id
+102
+104
+106
+(3 rows)
+booking_id
+(0 rows)
+id_employee | surname
+2 | Петрова
+3 | Зимина
+(2 rows)
+Q04. Какие созданные или подтверждённые брони у сотрудника 1? 101, 104.
+id_booking | status
+101 | подтверждено
+104 | подтверждено
+(2 rows)
+Q05. Какие три брони начинаются первыми в расписании?
+id_booking | time_of_start
+101 | 2026-10-12 09:00:00
+108 | 2026-10-12 09:30:00
+102 | 2026-10-12 10:00:00
+(3 rows)
+Q06. Какие коды начинаются с кириллической «А-»?
+id_conversation_room | room_code
+10 | А-101
+30 | А-301
+40 | А-401
+(3 rows)
+Q07. Кто создавал брони и сколько строк остаётся без повторов?
+id_employee
+1
+1
+1
+2
+2
+2
+3
+3
+(8 rows)
+id_employee
+1
+2
+3
+(3 rows)
+all_rows | authors
+8 | 3
+(1 row)
+Q08. Что пересекает 10:00–11:00 и какие из этих броней подтверждены?
+id_booking | status
+102 | подтверждено
+103 | создано
+108 | создано
+(3 rows)
+id_booking
+102
+(1 row)
+Q09. Сколько броней в каждом состоянии?
+status | bookings
+отменено | 2
+подтверждено | 4
+создано | 2
+(3 rows)
+Q10. Сколько броней создал каждый сотрудник с бронированиями?
+id_employee | bookings
+1 | 3
+2 | 3
+3 | 2
+(3 rows)
+Q11. У каких комнат минимум две подтверждённые брони? Комната 10, две.
+id_conversation_room | confirmed
+10 | 2
+(1 row)
+Q12. У скольких броней есть тема? И сколько сотрудников с отчеством?
+total | with_topic
+8 | 5
+(1 row)
+total | with_patronymic
+4 | 2
+(1 row)
+Q13. Какова общая и средняя длительность подтверждённых встреч, ч?
+total_h | avg_h
+5.500 | 1.375
+(1 row)
+Q14. Сколько броней и часов у сотрудника 999? Ноль строк, исходная SUM — NULL.
+bookings | raw_h | occupied_h
+0 | NULL | 0
+(1 row)
+ROLLBACK

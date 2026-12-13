@@ -1,0 +1,162 @@
+ЛР 9. Вывод PostgreSQL 16.2 (psql). Значение NULL показано явно.
+Подготовка исходных данных
+BEGIN
+CREATE SCHEMA
+SET
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+COMMIT
+BEGIN
+SET
+INSERT 0 2
+INSERT 0 2
+INSERT 0 1
+INSERT 0 2
+INSERT 0 4
+INSERT 0 8
+COMMIT
+
+T00. До опытов: 3/4/4/8, 103 создано, 106 отменено.
+SET
+organizations | employees | rooms | bookings
+3 | 4 | 4 | 8
+(1 row)
+id_booking | status
+103 | создано
+106 | отменено
+(2 rows)
+
+T01. По одной вставке; у 9001 ожидается статус «создано».
+SET
+BEGIN
+id_employee | surname
+90 | Соколов
+(1 row)
+INSERT 0 1
+id_conversation_room | room_code
+90 | А-090
+(1 row)
+INSERT 0 1
+id_booking | id_employee | id_conversation_room | status
+9001 | 90 | 90 | создано
+(1 row)
+INSERT 0 1
+ROLLBACK
+
+T02. Отменить только созданную бронь; сначала 1 строка, при повторе 0.
+SET
+BEGIN
+id_booking | status
+103 | создано
+(1 row)
+id_booking | status
+103 | отменено
+(1 row)
+UPDATE 1
+id_booking | status
+(0 rows)
+id_booking | status
+(0 rows)
+UPDATE 0
+id_booking | status
+103 | отменено
+(1 row)
+ROLLBACK
+
+T03. Нет комнаты 999: ожидается UPDATE 0 без ошибки.
+SET
+BEGIN
+id_conversation_room | capacity
+(0 rows)
+id_conversation_room | capacity
+(0 rows)
+UPDATE 0
+ROLLBACK
+
+T04. У комнаты 20 изменить 10 мест на 12. Ожидается 1 строка.
+SET
+BEGIN
+id_conversation_room | capacity
+20 | 10
+(1 row)
+id_conversation_room | capacity
+20 | 12
+(1 row)
+UPDATE 1
+id_conversation_room | capacity
+20 | 12
+(1 row)
+ROLLBACK
+
+T05. Ожидается 23514, ck_room_capacity. После отказа отдельно ROLLBACK.
+SET
+BEGIN
+id_conversation_room | capacity
+20 | 10
+(1 row)
+ERROR:  23514: new row for relation "conversation_room" violates check constraint "ck_room_capacity"
+DETAIL:  Failing row contains (20, 1, 0, Б-201).
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  conversation_room
+CONSTRAINT NAME:  ck_room_capacity
+ROLLBACK
+
+T06. Комната 90 свободна. Удалится ровно 1 строка.
+SET
+BEGIN
+id_conversation_room
+90
+(1 row)
+INSERT 0 1
+id_conversation_room | room_code
+90 | А-090
+(1 row)
+id_conversation_room | room_code
+90 | А-090
+(1 row)
+DELETE 1
+ROLLBACK
+
+T07. На комнату 10 ссылаются 4 брони. Ожидается 23503, fk_booking_room.
+SET
+BEGIN
+id_booking
+101
+102
+106
+108
+(4 rows)
+id_conversation_room | room_code
+10 | А-101
+(1 row)
+ERROR:  23503: update or delete on table "conversation_room" violates foreign key constraint "fk_booking_room" on table "booking"
+DETAIL:  Key (id_conversation_room)=(10) is still referenced from table "booking".
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  booking
+CONSTRAINT NAME:  fk_booking_room
+ROLLBACK
+
+T08. Сверка после всех откатов. Те же значения, тестовые строки отсутствуют.
+SET
+organizations | employees | rooms | bookings
+3 | 4 | 4 | 8
+(1 row)
+id_booking | status
+103 | создано
+106 | отменено
+(2 rows)
+id_conversation_room | capacity
+10 | 6
+20 | 10
+(2 rows)
+temporary_employees
+0
+(1 row)
+temporary_bookings
+0
+(1 row)
+RESET
+
+Построчное сравнение с исходным состоянием после каждого отката: различий нет.
