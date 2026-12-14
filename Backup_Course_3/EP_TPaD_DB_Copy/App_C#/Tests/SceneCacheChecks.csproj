@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="SceneCacheChecks.cs" />
+    <Compile Include="../App/*Drawing.cs" />
+    <Compile Include="../App/LoginSuccessFrames.cs" />
+    <Compile Include="../App/AppScreen.cs" />
+    <Compile Include="../App/ArtworkResources.cs" />
+    <Compile Include="../App/RinkTypography.cs" />
+    <Compile Include="../App/SceneSurfaceCache.cs" />
+    <PackageReference Include="Npgsql" Version="10.0.0" />
+    <PackageReference Include="PDFsharp-GDI" Version="6.2.4" />
+    <Compile Include="../App/HockeyModels.cs" />
+    <Compile Include="../App/HockeyRepository.cs" />
+    <Compile Include="../App/PhoneNumberRules.cs" />
+    <Compile Include="../App/OrdersForm.cs" />
+    <Compile Include="../App/OrderQuery.cs" />
+    <Compile Include="../App/OrderPriceInput.cs" />
+    <Compile Include="../App/UserProfileForm.cs" />
+    <Compile Include="../App/RolesForm.cs" />
+    <Compile Include="../App/OrderExcel.cs" />
+    <Compile Include="../App/OrderPdf.cs" />
+    <Compile Include="../App/ScheduleBoard.cs" />
+    <Compile Include="../App/TrainingSchedule.cs" />
+    <Compile Include="../App/TrainingBookingStore.cs" />
+    <Compile Include="../App/TrainingBookingDialog.cs" />
+    <EmbeddedResource Include="../App/Assets/*.png" Exclude="../App/Assets/IceFrame.png">
+      <LogicalName>LP_PopovD_App.Assets.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+</Project>

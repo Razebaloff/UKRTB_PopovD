@@ -2,19 +2,36 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <DefaultItemExcludes>$(DefaultItemExcludes);LW_40-41/**</DefaultItemExcludes>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="CW\**" />
+    <EmbeddedResource Remove="CW\**" />
+    <None Remove="CW\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Remove="LW_34-35\LW_34-35.cs" />
     <Compile Remove="LW_36-37\LW_36-37.cs" />
+    <Compile Remove="LW_38-39\LW_38-39.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="LW_34-35\LW_34-35.cs" />
     <None Include="LW_36-37\LW_36-37.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="LW_40-41\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="LW_38-39\LW_38-39.cs" />
   </ItemGroup>
 
 </Project>

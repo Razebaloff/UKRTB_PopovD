@@ -1,0 +1,82 @@
+{
+  "0": {
+    "page": "https://www.pexels.com/video/a-hockey-player-dribbling-a-hockey-puck-6847315/",
+    "author": "Tima Miroshnichenko",
+    "license": "Pexels License",
+    "source": "https://videos.pexels.com/video-files/6847315/6847315-hd_1280_720_25fps.mp4",
+    "edit": "4 seconds, resized, silent animated GIF"
+  },
+  "1": {
+    "page": "https://www.pexels.com/video/hockey-players-practice-shooting-and-blocking-6847325/",
+    "author": "Tima Miroshnichenko",
+    "license": "Pexels License",
+    "source": "https://videos.pexels.com/video-files/6847325/6847325-hd_1280_720_25fps.mp4",
+    "edit": "4 seconds, resized, silent animated GIF"
+  },
+  "2": {
+    "page": "https://www.pexels.com/video/ice-hockey-players-entering-the-ice-rink-6848075/",
+    "author": "Tima Miroshnichenko",
+    "license": "Pexels License",
+    "source": "https://videos.pexels.com/video-files/6848075/6848075-hd_1280_720_25fps.mp4",
+    "edit": "4 seconds, resized, silent animated GIF"
+  },
+  "3": {
+    "page": "https://www.pexels.com/video/ice-hockey-players-getting-ready-to-play-6847563/",
+    "author": "Tima Miroshnichenko",
+    "license": "Pexels License",
+    "source": "https://videos.pexels.com/video-files/6847563/6847563-hd_1280_720_25fps.mp4",
+    "edit": "4 seconds, resized, silent animated GIF"
+  },
+  "4": {
+    "page": "https://www.pexels.com/video/man-coaching-the-hockey-team-8960735/",
+    "author": "Ron Lach",
+    "license": "Pexels License",
+    "source": "https://www.pexels.com/download/video/8960735/",
+    "edit": "4 seconds, resized, silent animated GIF"
+  },
+  "5": {
+    "page": "https://www.pexels.com/video/hockey-players-in-an-ice-rink-6338120/",
+    "author": "Tony Schnagl",
+    "license": "Pexels License",
+    "source": "https://videos.pexels.com/video-files/6338120/6338120-hd_1280_720_25fps.mp4",
+    "edit": "4 seconds, resized, silent animated GIF"
+  },
+  "6": {
+    "page": "https://www.pexels.com/video/ice-hockey-team-entering-the-rink-6338119/",
+    "author": "Tony Schnagl",
+    "license": "Pexels License",
+    "source": "https://videos.pexels.com/video-files/6338119/6338119-hd_1280_720_25fps.mp4",
+    "edit": "4 seconds, resized, silent animated GIF"
+  },
+  "7": {
+    "page": "https://www.pexels.com/video/a-person-marking-on-calendar-9057559/",
+    "author": "SHVETS production",
+    "license": "Pexels License",
+    "source": "https://videos.pexels.com/video-files/9057559/9057559-hd_1280_720_25fps.mp4",
+    "edit": "4 seconds, resized, silent animated GIF"
+  },
+  "cone": {
+    "source": "https://i5.walmartimages.com/seo/Cannon-Sports-15-inch-Orange-Boundary-Cone_c3ce0142-f46a-43c0-b1ab-5e0b73cf5d68.74a0d4f7a5e1fae4d988c9f4db657c82.jpeg?odnBg=FFFFFF&odnHeight=768&odnWidth=768",
+    "description": "Catalogue example; background removed. Not identification of the centre's actual equipment. Check rights before public distribution."
+  },
+  "puck0": {
+    "source": "https://howieshockeytape.com/cdn/shop/files/Howies_Hockey_-_OGP-011.jpg?v=1777574742",
+    "description": "Catalogue example; background removed. Not identification of the centre's actual equipment. Check rights before public distribution."
+  },
+  "puck1": {
+    "source": "https://winnwell.ca/cdn/shop/files/HeavyOrangePuck__94561.1594838404.1280.1280.jpg?v=1746502788&width=2048",
+    "description": "Catalogue example; background removed. Not identification of the centre's actual equipment. Check rights before public distribution."
+  },
+  "puck2": {
+    "source": "https://cdn.shopify.com/s/files/1/2372/1713/products/puckblue.jpg?v=1757506868",
+    "description": "Catalogue example; background removed. Not identification of the centre's actual equipment. Check rights before public distribution."
+  },
+  "ball0": {
+    "source": "https://doironsports.ca/cdn/shop/files/wooden-ball_0178dad6-02d5-46ec-b25e-fe2a25b8ab03.jpg?v=1743445039&width=750",
+    "description": "Catalogue example; background removed. Not identification of the centre's actual equipment. Check rights before public distribution."
+  },
+  "ball1": {
+    "source": "https://hockeyshot.ca/cdn/shop/products/HeavyStickhandlingBall.jpg?v=1759287660",
+    "description": "Catalogue example; background removed. Not identification of the centre's actual equipment. Check rights before public distribution."
+  }
+}

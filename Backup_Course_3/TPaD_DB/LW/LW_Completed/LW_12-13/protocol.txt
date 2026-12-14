@@ -1,0 +1,233 @@
+ЛР 12-13. Вывод PostgreSQL 16.2 (psql). Значение NULL показано явно.
+Подготовка исходных данных
+BEGIN
+CREATE SCHEMA
+SET
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+COMMIT
+BEGIN
+SET
+INSERT 0 2
+INSERT 0 2
+INSERT 0 2
+INSERT 0 1
+INSERT 0 2
+INSERT 0 2
+INSERT 0 1
+INSERT 0 1
+INSERT 0 6
+COMMIT
+
+Миграция
+BEGIN
+SET
+SELECT 3
+SELECT 4
+SELECT 4
+SELECT 8
+bookings_before
+8
+(1 row)
+id_booking | id_conversation_room
+101 | 10
+(1 row)
+CREATE TABLE
+INSERT 0 1
+ALTER TABLE
+UPDATE 4
+missing_offices
+0
+(1 row)
+invalid_offices
+0
+(1 row)
+ALTER TABLE
+ALTER TABLE
+ALTER TABLE
+conname | definition
+uq_room_code | UNIQUE (room_code)
+(1 row)
+ALTER TABLE
+ALTER TABLE
+CREATE TABLE
+relation | differences
+organization | 0
+employee | 0
+conversation_room | 0
+booking | 0
+(4 rows)
+id_booking | id_conversation_room
+101 | 10
+(1 row)
+bookings_after
+8
+(1 row)
+id_conversation_room | room_code | office_id | is_active
+10 | А-101 | 1 | t
+20 | Б-201 | 1 | t
+30 | А-301 | 1 | t
+40 | А-401 | 1 | t
+(4 rows)
+COMMIT
+
+T01. Офис без комнат допустим. Ожидается 0 комнат.
+SET
+BEGIN
+INSERT 0 1
+office_id | rooms
+2 | 0
+(1 row)
+ROLLBACK
+
+T02. Комната без офиса. Ожидается 23502 по office_id.
+SET
+BEGIN
+ERROR:  23502: null value in column "office_id" of relation "conversation_room" violates not-null constraint
+DETAIL:  Failing row contains (90, 1, 6, Т-90, null, t).
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  conversation_room
+COLUMN NAME:  office_id
+ROLLBACK
+
+T03. У брони 101 может быть 0 приглашённых.
+SET
+BEGIN
+id_booking | guests
+101 | 0
+(1 row)
+ROLLBACK
+
+T04. Офис 2, код А-101: успешно, то же обозначение уже есть в офисе 1.
+SET
+BEGIN
+INSERT 0 1
+INSERT 0 1
+id_conversation_room | office_id | room_code
+10 | 1 | А-101
+90 | 2 | А-101
+(2 rows)
+ROLLBACK
+
+T05. Тот же код в офисе 1. Ожидается 23505, uq_office_room_code.
+SET
+BEGIN
+ERROR:  23505: duplicate key value violates unique constraint "uq_office_room_code"
+DETAIL:  Key (office_id, room_code)=(1, А-101) already exists.
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  conversation_room
+CONSTRAINT NAME:  uq_office_room_code
+ROLLBACK
+
+T06. Организатор 1 также приглашён. Ответ по умолчанию, затем принятие и отказ другого участника.
+SET
+BEGIN
+id_booking | id_employee | response
+101 | 1 | ожидается
+(1 row)
+INSERT 0 1
+id_booking | id_employee | response
+101 | 1 | принято
+(1 row)
+UPDATE 1
+id_booking | id_employee | response
+101 | 3 | отклонено
+(1 row)
+INSERT 0 1
+ROLLBACK
+
+T07. Повтор пары (101,3) при ином ответе. Ожидается 23505, pk_invitation.
+SET
+BEGIN
+INSERT 0 1
+ERROR:  23505: duplicate key value violates unique constraint "pk_invitation"
+DETAIL:  Key (id_booking, id_employee)=(101, 3) already exists.
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  invitation
+CONSTRAINT NAME:  pk_invitation
+ROLLBACK
+
+T08. Сотрудник 999 отсутствует. Ожидается 23503, fk_invitation_employee.
+SET
+BEGIN
+ERROR:  23503: insert or update on table "invitation" violates foreign key constraint "fk_invitation_employee"
+DETAIL:  Key (id_employee)=(999) is not present in table "employee".
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  invitation
+CONSTRAINT NAME:  fk_invitation_employee
+ROLLBACK
+
+T09. Ответ вне домена. Ожидается 23514, ck_invitation_response.
+SET
+BEGIN
+ERROR:  23514: new row for relation "invitation" violates check constraint "ck_invitation_response"
+DETAIL:  Failing row contains (101, 3, неизвестно).
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  invitation
+CONSTRAINT NAME:  ck_invitation_response
+ROLLBACK
+
+T10. Вывод комнаты 10 из использования не меняет историю: четыре брони. Защищённая вставка даст 0 строк.
+SET
+BEGIN
+id_conversation_room | is_active
+10 | f
+(1 row)
+UPDATE 1
+id_booking | id_conversation_room | status
+100 | 10 | создано
+101 | 10 | подтверждено
+102 | 10 | подтверждено
+106 | 10 | отменено
+(4 rows)
+id_booking
+(0 rows)
+INSERT 0 0
+ROLLBACK
+
+T11. Офис 999 отсутствует. Ожидается 23503, fk_room_office.
+SET
+BEGIN
+ERROR:  23503: insert or update on table "conversation_room" violates foreign key constraint "fk_room_office"
+DETAIL:  Key (office_id)=(999) is not present in table "office".
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  conversation_room
+CONSTRAINT NAME:  fk_room_office
+ROLLBACK
+
+T12. Брони 999 нет. Ожидается 23503, fk_invitation_booking.
+SET
+BEGIN
+ERROR:  23503: insert or update on table "invitation" violates foreign key constraint "fk_invitation_booking"
+DETAIL:  Key (id_booking)=(999) is not present in table "booking".
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  invitation
+CONSTRAINT NAME:  fk_invitation_booking
+ROLLBACK
+
+T13. Одного флага недостаточно: обычная вставка в неактивную комнату пройдёт. Откат обязателен.
+SET
+BEGIN
+UPDATE 1
+id_booking
+9001
+(1 row)
+INSERT 0 1
+ROLLBACK
+
+T14. После откатов остаются только офис 1, четыре комнаты, восемь броней, ноль приглашений.
+SET
+offices | rooms | bookings | invitations
+1 | 4 | 8 | 0
+(1 row)
+id_booking | id_conversation_room
+101 | 10
+(1 row)
+inactive
+0
+(1 row)
+RESET
+
+Построчное сравнение с исходным состоянием после каждого отката: различий нет.

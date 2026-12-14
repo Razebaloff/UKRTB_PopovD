@@ -32,7 +32,7 @@ internal static class Program
             path = dialog.FileName;
             form.Text = Path.GetFileName(path);
             save.Enabled = true;
-        };
+        };  
 
         save.Click += (sender, e) =>
         {
@@ -40,6 +40,7 @@ internal static class Program
             writer.Write(editor.Text);
         };
 
+        Console.WriteLine("В окне редактора нажмите «Открыть» и выберите файл .txt.");
         Application.Run(form);
     }
 }

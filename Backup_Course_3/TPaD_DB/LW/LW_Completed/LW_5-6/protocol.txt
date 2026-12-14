@@ -1,0 +1,608 @@
+pr06_popov / 01_DDL.sql
+BEGIN
+CREATE SCHEMA
+SET
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+COMMIT
+
+pr06_popov / 02_seed.sql
+BEGIN
+SET
+INSERT 0 2
+INSERT 0 2
+INSERT 0 2
+INSERT 0 1
+INSERT 0 2
+INSERT 0 2
+INSERT 0 1
+INSERT 0 1
+INSERT 0 6
+COMMIT
+
+Проверка подключения, структуры и исходного набора
+database_name | user_name | server_version
+pr06_popov | popov | PostgreSQL 16.2 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 10.2.1 20210130 (Red Hat 10.2.1-11), 64-bit
+(1 row)
+relation | rows
+booking | 8
+conversation_room | 4
+employee | 4
+organization | 3
+(4 rows)
+status | count
+отменено | 2
+подтверждено | 4
+создано | 2
+(3 rows)
+missing_patronymics
+2
+(1 row)
+test_bookings | test_rooms | employee_999
+0 | 0 | 0
+(1 row)
+id_employee | bookings
+1 | 4
+2 | 3
+3 | 1
+4 | 0
+(4 rows)
+id_conversation_room | bookings
+10 | 4
+20 | 3
+30 | 1
+40 | 0
+(4 rows)
+relation | conname | definition
+lab04_popov.booking | ck_booking_status | CHECK ((status = ANY (ARRAY['создано'::text, 'подтверждено'::text, 'отменено'::text])))
+lab04_popov.booking | ck_booking_time | CHECK ((time_of_end > time_of_start))
+lab04_popov.booking | fk_booking_employee | FOREIGN KEY (id_employee) REFERENCES lab04_popov.employee(id_employee) ON DELETE RESTRICT
+lab04_popov.booking | fk_booking_organization | FOREIGN KEY (id_organization) REFERENCES lab04_popov.organization(id_organization) ON DELETE RESTRICT
+lab04_popov.booking | fk_booking_room | FOREIGN KEY (id_conversation_room) REFERENCES lab04_popov.conversation_room(id_conversation_room) ON DELETE RESTRICT
+lab04_popov.booking | pk_booking | PRIMARY KEY (id_booking)
+lab04_popov.conversation_room | ck_room_capacity | CHECK ((capacity > 0))
+lab04_popov.conversation_room | fk_room_organization | FOREIGN KEY (id_organization) REFERENCES lab04_popov.organization(id_organization) ON DELETE RESTRICT
+lab04_popov.conversation_room | pk_conversation_room | PRIMARY KEY (id_conversation_room)
+lab04_popov.conversation_room | uq_room_code | UNIQUE (room_code)
+lab04_popov.employee | fk_employee_organization | FOREIGN KEY (id_organization) REFERENCES lab04_popov.organization(id_organization) ON DELETE RESTRICT
+lab04_popov.employee | pk_employee | PRIMARY KEY (id_employee)
+lab04_popov.organization | pk_organization | PRIMARY KEY (id_organization)
+(13 rows)
+table_name | column_name | is_nullable | column_default
+booking | id_booking | NO | [NULL]
+booking | id_organization | NO | [NULL]
+booking | id_employee | NO | [NULL]
+booking | id_conversation_room | NO | [NULL]
+booking | status | NO | 'создано'::text
+booking | time_of_start | NO | [NULL]
+booking | time_of_end | NO | [NULL]
+conversation_room | id_conversation_room | NO | [NULL]
+conversation_room | id_organization | NO | [NULL]
+conversation_room | capacity | NO | [NULL]
+conversation_room | room_code | NO | [NULL]
+employee | id_employee | NO | [NULL]
+employee | id_organization | NO | [NULL]
+employee | post | NO | [NULL]
+employee | surname | NO | [NULL]
+employee | first_name | NO | [NULL]
+employee | patronymic | YES | [NULL]
+organization | id_organization | NO | [NULL]
+organization | first_name | NO | [NULL]
+organization | legal_address | NO | [NULL]
+(20 rows)
+id_organization | first_name | legal_address
+1 | Альфа | Уфа, Учебная улица, 1
+2 | Бета | Уфа, Учебная улица, 2
+3 | Гамма | Уфа, Учебная улица, 3
+(3 rows)
+id_employee | id_organization | post | surname | first_name | patronymic
+1 | 1 | Менеджер | Иванов | Иван | Иванович
+2 | 2 | Специалист | Петрова | Анна | [NULL]
+3 | 1 | Аналитик | Зимина | Вера | [NULL]
+4 | 1 | Инженер | Иванов | Иван | Иванович
+(4 rows)
+id_conversation_room | id_organization | capacity | room_code
+10 | 1 | 8 | А-101
+20 | 2 | 12 | Б-201
+30 | 1 | 6 | А-301
+40 | 1 | 1 | А-401
+(4 rows)
+id_booking | id_organization | id_employee | id_conversation_room | status | time_of_start | time_of_end
+100 | 1 | 1 | 10 | создано | 2026-10-05 10:00:00 | 2026-10-05 11:00:00
+101 | 1 | 1 | 10 | подтверждено | 2026-10-12 09:00:00 | 2026-10-12 10:00:00
+102 | 1 | 1 | 10 | подтверждено | 2026-10-12 10:00:00 | 2026-10-12 11:00:00
+103 | 2 | 2 | 20 | подтверждено | 2026-10-12 11:00:00 | 2026-10-12 12:00:00
+104 | 1 | 3 | 30 | подтверждено | 2026-10-12 09:00:00 | 2026-10-12 10:00:00
+105 | 2 | 2 | 20 | создано | 2026-10-13 12:00:00 | 2026-10-13 13:00:00
+106 | 1 | 1 | 10 | отменено | 2026-10-13 13:00:00 | 2026-10-13 14:00:00
+200 | 2 | 2 | 20 | отменено | 2026-10-05 12:00:00 | 2026-10-05 13:00:00
+(8 rows)
+
+
+05.3 / RESTRICT: удаление родителя 1 отклонится.
+BEGIN
+CREATE TABLE
+CREATE TABLE
+INSERT 0 1
+INSERT 0 1
+id
+1
+(1 row)
+id | parent_id
+10 | 1
+(1 row)
+ERROR:  23503: update or delete on table "parent_demo" violates foreign key constraint "fk_demo_restrict" on table "child_demo"
+DETAIL:  Key (id)=(1) is still referenced from table "child_demo".
+SCHEMA NAME:  pg_temp_3
+TABLE NAME:  child_demo
+CONSTRAINT NAME:  fk_demo_restrict
+LOCATION:  ri_ReportViolation, ri_triggers.c:2621
+ROLLBACK
+
+
+05.4 / CASCADE: останется (20,2); удаление ребёнка 20 оставит родителя 2.
+BEGIN
+CREATE TABLE
+CREATE TABLE
+INSERT 0 2
+INSERT 0 3
+id | parent_id
+10 | 1
+11 | 1
+20 | 2
+(3 rows)
+DELETE 1
+id
+2
+(1 row)
+id | parent_id
+20 | 2
+(1 row)
+DELETE 1
+id
+2
+(1 row)
+children_left
+0
+(1 row)
+ROLLBACK
+
+
+05.5 / SET NULL: все три потомка сохранятся, у двух ссылка станет NULL.
+BEGIN
+CREATE TABLE
+CREATE TABLE
+INSERT 0 2
+INSERT 0 3
+DELETE 1
+id
+2
+(1 row)
+id | parent_id
+10 | [NULL]
+11 | [NULL]
+20 | 2
+(3 rows)
+empty_references
+2
+(1 row)
+ROLLBACK
+
+
+05.6 / SET NULL + NOT NULL: при DELETE возникнет ошибка обязательности.
+BEGIN
+CREATE TABLE
+CREATE TABLE
+INSERT 0 1
+INSERT 0 1
+ERROR:  23502: null value in column "parent_id" of relation "child_demo" violates not-null constraint
+DETAIL:  Failing row contains (10, null).
+CONTEXT:  SQL statement "UPDATE ONLY "pg_temp_3"."child_demo" SET "parent_id" = NULL WHERE $1 OPERATOR(pg_catalog.=) "parent_id""
+SCHEMA NAME:  pg_temp_3
+TABLE NAME:  child_demo
+COLUMN NAME:  parent_id
+LOCATION:  ExecConstraints, execMain.c:2003
+ROLLBACK
+
+
+05.7 / Составной FK: две реальные пары пройдут, (1,202) будет отвергнута.
+BEGIN
+CREATE TABLE
+CREATE TABLE
+INSERT 0 2
+INSERT 0 2
+booking_id | building_id | room_no
+1001 | 1 | 101
+1002 | 2 | 202
+(2 rows)
+ERROR:  23503: insert or update on table "booking_pair_demo" violates foreign key constraint "fk_booking_room_pair"
+DETAIL:  Key (building_id, room_no)=(1, 202) is not present in table "room_pair_demo".
+SCHEMA NAME:  pg_temp_3
+TABLE NAME:  booking_pair_demo
+CONSTRAINT NAME:  fk_booking_room_pair
+LOCATION:  ri_ReportViolation, ri_triggers.c:2608
+ROLLBACK
+
+После ПР05
+relation | rows
+booking | 8
+conversation_room | 4
+employee | 4
+organization | 3
+(4 rows)
+status | count
+отменено | 2
+подтверждено | 4
+создано | 2
+(3 rows)
+missing_patronymics
+2
+(1 row)
+test_bookings | test_rooms | employee_999
+0 | 0 | 0
+(1 row)
+id_employee | bookings
+1 | 4
+2 | 3
+3 | 1
+4 | 0
+(4 rows)
+id_conversation_room | bookings
+10 | 4
+20 | 3
+30 | 1
+40 | 0
+(4 rows)
+
+
+06.1 / Корректная бронь 9001: DEFAULT «создано», временно 9 броней.
+BEGIN
+INSERT 0 1
+id_booking | id_employee | id_conversation_room | status
+9001 | 1 | 40 | создано
+(1 row)
+booking_count
+9
+(1 row)
+ROLLBACK
+room_count
+4
+(1 row)
+booking_count
+8
+(1 row)
+test_rows
+0
+(1 row)
+
+
+06.2 / Повтор PK брони 101.
+BEGIN
+ERROR:  23505: duplicate key value violates unique constraint "pk_booking"
+DETAIL:  Key (id_booking)=(101) already exists.
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  booking
+CONSTRAINT NAME:  pk_booking
+LOCATION:  _bt_check_unique, nbtinsert.c:666
+ROLLBACK
+room_count
+4
+(1 row)
+booking_count
+8
+(1 row)
+test_rows
+0
+(1 row)
+
+
+06.3 / Комната 9002: повтор кода А-101 при новом PK.
+BEGIN
+ERROR:  23505: duplicate key value violates unique constraint "uq_room_code"
+DETAIL:  Key (room_code)=(А-101) already exists.
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  conversation_room
+CONSTRAINT NAME:  uq_room_code
+LOCATION:  _bt_check_unique, nbtinsert.c:666
+ROLLBACK
+room_count
+4
+(1 row)
+booking_count
+8
+(1 row)
+test_rows
+0
+(1 row)
+
+
+06.4 / Комната 9003: room_code = NULL.
+BEGIN
+ERROR:  23502: null value in column "room_code" of relation "conversation_room" violates not-null constraint
+DETAIL:  Failing row contains (9003, 1, 5, null).
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  conversation_room
+COLUMN NAME:  room_code
+LOCATION:  ExecConstraints, execMain.c:2003
+ROLLBACK
+room_count
+4
+(1 row)
+booking_count
+8
+(1 row)
+test_rows
+0
+(1 row)
+
+
+06.5 / Комната 9004: capacity = −1.
+BEGIN
+ERROR:  23514: new row for relation "conversation_room" violates check constraint "ck_room_capacity"
+DETAIL:  Failing row contains (9004, 1, -1, TEST-9004).
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  conversation_room
+CONSTRAINT NAME:  ck_room_capacity
+LOCATION:  ExecConstraints, execMain.c:2055
+ROLLBACK
+room_count
+4
+(1 row)
+booking_count
+8
+(1 row)
+test_rows
+0
+(1 row)
+
+
+06.6 / Бронь 9005: окончание раньше начала.
+BEGIN
+ERROR:  23514: new row for relation "booking" violates check constraint "ck_booking_time"
+DETAIL:  Failing row contains (9005, 1, 1, 40, создано, 2026-10-14 10:00:00, 2026-10-14 09:00:00).
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  booking
+CONSTRAINT NAME:  ck_booking_time
+LOCATION:  ExecConstraints, execMain.c:2055
+ROLLBACK
+room_count
+4
+(1 row)
+booking_count
+8
+(1 row)
+test_rows
+0
+(1 row)
+
+
+06.7 / Бронь 9006: сотрудника 999 нет.
+BEGIN
+ERROR:  23503: insert or update on table "booking" violates foreign key constraint "fk_booking_employee"
+DETAIL:  Key (id_employee)=(999) is not present in table "employee".
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  booking
+CONSTRAINT NAME:  fk_booking_employee
+LOCATION:  ri_ReportViolation, ri_triggers.c:2608
+ROLLBACK
+room_count
+4
+(1 row)
+booking_count
+8
+(1 row)
+test_rows
+0
+(1 row)
+
+
+06.8 / Удаление используемой комнаты 10: отказ.
+BEGIN
+ERROR:  23503: update or delete on table "conversation_room" violates foreign key constraint "fk_booking_room" on table "booking"
+DETAIL:  Key (id_conversation_room)=(10) is still referenced from table "booking".
+SCHEMA NAME:  lab04_popov
+TABLE NAME:  booking
+CONSTRAINT NAME:  fk_booking_room
+LOCATION:  ri_ReportViolation, ri_triggers.c:2621
+ROLLBACK
+room_count
+4
+(1 row)
+booking_count
+8
+(1 row)
+test_rows
+0
+(1 row)
+
+
+06.9 / Брони 101 и 9007 пересекутся; вставка пройдёт.
+id_booking | id_conversation_room | time_of_start | time_of_end | status
+101 | 10 | 2026-10-12 09:00:00 | 2026-10-12 10:00:00 | подтверждено
+(1 row)
+BEGIN
+INSERT 0 1
+id_booking | id_conversation_room | time_of_start | time_of_end | status
+101 | 10 | 2026-10-12 09:00:00 | 2026-10-12 10:00:00 | подтверждено
+9007 | 10 | 2026-10-12 09:30:00 | 2026-10-12 09:45:00 | подтверждено
+(2 rows)
+ROLLBACK
+
+
+06.10 / Один CHECK: NULL разрешён, is_missing = true.
+BEGIN
+CREATE TABLE
+INSERT 0 1
+id | capacity | is_missing
+1 | [NULL] | t
+(1 row)
+ROLLBACK
+
+
+06.11 / CHECK + NOT NULL: NULL отклоняется.
+BEGIN
+CREATE TABLE
+ERROR:  23502: null value in column "capacity" of relation "capacity_check_demo" violates not-null constraint
+DETAIL:  Failing row contains (1, null).
+SCHEMA NAME:  pg_temp_3
+TABLE NAME:  capacity_check_demo
+COLUMN NAME:  capacity
+LOCATION:  ExecConstraints, execMain.c:2003
+ROLLBACK
+
+pr06_popov_repeat / 01_DDL.sql
+BEGIN
+CREATE SCHEMA
+SET
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+CREATE TABLE
+COMMIT
+
+pr06_popov_repeat / 02_seed.sql
+BEGIN
+SET
+INSERT 0 2
+INSERT 0 2
+INSERT 0 2
+INSERT 0 1
+INSERT 0 2
+INSERT 0 2
+INSERT 0 1
+INSERT 0 1
+INSERT 0 6
+COMMIT
+
+После ПР06: исходная БД
+relation | rows
+booking | 8
+conversation_room | 4
+employee | 4
+organization | 3
+(4 rows)
+status | count
+отменено | 2
+подтверждено | 4
+создано | 2
+(3 rows)
+missing_patronymics
+2
+(1 row)
+test_bookings | test_rooms | employee_999
+0 | 0 | 0
+(1 row)
+id_employee | bookings
+1 | 4
+2 | 3
+3 | 1
+4 | 0
+(4 rows)
+id_conversation_room | bookings
+10 | 4
+20 | 3
+30 | 1
+40 | 0
+(4 rows)
+
+Вторая БД: подключение, структура и контрольные строки
+database_name | user_name | server_version
+pr06_popov_repeat | popov | PostgreSQL 16.2 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 10.2.1 20210130 (Red Hat 10.2.1-11), 64-bit
+(1 row)
+relation | rows
+booking | 8
+conversation_room | 4
+employee | 4
+organization | 3
+(4 rows)
+status | count
+отменено | 2
+подтверждено | 4
+создано | 2
+(3 rows)
+missing_patronymics
+2
+(1 row)
+test_bookings | test_rooms | employee_999
+0 | 0 | 0
+(1 row)
+id_employee | bookings
+1 | 4
+2 | 3
+3 | 1
+4 | 0
+(4 rows)
+id_conversation_room | bookings
+10 | 4
+20 | 3
+30 | 1
+40 | 0
+(4 rows)
+relation | conname | definition
+lab04_popov.booking | ck_booking_status | CHECK ((status = ANY (ARRAY['создано'::text, 'подтверждено'::text, 'отменено'::text])))
+lab04_popov.booking | ck_booking_time | CHECK ((time_of_end > time_of_start))
+lab04_popov.booking | fk_booking_employee | FOREIGN KEY (id_employee) REFERENCES lab04_popov.employee(id_employee) ON DELETE RESTRICT
+lab04_popov.booking | fk_booking_organization | FOREIGN KEY (id_organization) REFERENCES lab04_popov.organization(id_organization) ON DELETE RESTRICT
+lab04_popov.booking | fk_booking_room | FOREIGN KEY (id_conversation_room) REFERENCES lab04_popov.conversation_room(id_conversation_room) ON DELETE RESTRICT
+lab04_popov.booking | pk_booking | PRIMARY KEY (id_booking)
+lab04_popov.conversation_room | ck_room_capacity | CHECK ((capacity > 0))
+lab04_popov.conversation_room | fk_room_organization | FOREIGN KEY (id_organization) REFERENCES lab04_popov.organization(id_organization) ON DELETE RESTRICT
+lab04_popov.conversation_room | pk_conversation_room | PRIMARY KEY (id_conversation_room)
+lab04_popov.conversation_room | uq_room_code | UNIQUE (room_code)
+lab04_popov.employee | fk_employee_organization | FOREIGN KEY (id_organization) REFERENCES lab04_popov.organization(id_organization) ON DELETE RESTRICT
+lab04_popov.employee | pk_employee | PRIMARY KEY (id_employee)
+lab04_popov.organization | pk_organization | PRIMARY KEY (id_organization)
+(13 rows)
+table_name | column_name | is_nullable | column_default
+booking | id_booking | NO | [NULL]
+booking | id_organization | NO | [NULL]
+booking | id_employee | NO | [NULL]
+booking | id_conversation_room | NO | [NULL]
+booking | status | NO | 'создано'::text
+booking | time_of_start | NO | [NULL]
+booking | time_of_end | NO | [NULL]
+conversation_room | id_conversation_room | NO | [NULL]
+conversation_room | id_organization | NO | [NULL]
+conversation_room | capacity | NO | [NULL]
+conversation_room | room_code | NO | [NULL]
+employee | id_employee | NO | [NULL]
+employee | id_organization | NO | [NULL]
+employee | post | NO | [NULL]
+employee | surname | NO | [NULL]
+employee | first_name | NO | [NULL]
+employee | patronymic | YES | [NULL]
+organization | id_organization | NO | [NULL]
+organization | first_name | NO | [NULL]
+organization | legal_address | NO | [NULL]
+(20 rows)
+id_organization | first_name | legal_address
+1 | Альфа | Уфа, Учебная улица, 1
+2 | Бета | Уфа, Учебная улица, 2
+3 | Гамма | Уфа, Учебная улица, 3
+(3 rows)
+id_employee | id_organization | post | surname | first_name | patronymic
+1 | 1 | Менеджер | Иванов | Иван | Иванович
+2 | 2 | Специалист | Петрова | Анна | [NULL]
+3 | 1 | Аналитик | Зимина | Вера | [NULL]
+4 | 1 | Инженер | Иванов | Иван | Иванович
+(4 rows)
+id_conversation_room | id_organization | capacity | room_code
+10 | 1 | 8 | А-101
+20 | 2 | 12 | Б-201
+30 | 1 | 6 | А-301
+40 | 1 | 1 | А-401
+(4 rows)
+id_booking | id_organization | id_employee | id_conversation_room | status | time_of_start | time_of_end
+100 | 1 | 1 | 10 | создано | 2026-10-05 10:00:00 | 2026-10-05 11:00:00
+101 | 1 | 1 | 10 | подтверждено | 2026-10-12 09:00:00 | 2026-10-12 10:00:00
+102 | 1 | 1 | 10 | подтверждено | 2026-10-12 10:00:00 | 2026-10-12 11:00:00
+103 | 2 | 2 | 20 | подтверждено | 2026-10-12 11:00:00 | 2026-10-12 12:00:00
+104 | 1 | 3 | 30 | подтверждено | 2026-10-12 09:00:00 | 2026-10-12 10:00:00
+105 | 2 | 2 | 20 | создано | 2026-10-13 12:00:00 | 2026-10-13 13:00:00
+106 | 1 | 1 | 10 | отменено | 2026-10-13 13:00:00 | 2026-10-13 14:00:00
+200 | 2 | 2 | 20 | отменено | 2026-10-05 12:00:00 | 2026-10-05 13:00:00
+(8 rows)
+
+Построчное сравнение всех четырёх таблиц в порядке PK (NULL обозначен [NULL]): различий нет.
