@@ -1,0 +1,836 @@
+Клиент: PyMySQL 1.2.4
+
+21_mysql_seed.sql
+> CREATE DATABASE popov_mysql CHARACTER SET utf8mb4
+Затронуто строк: 1
+> USE popov_mysql
+Затронуто строк: 0
+> SELECT VERSION(), DATABASE(), @@sql_mode
+VERSION() | DATABASE() | @@sql_mode
+8.4.8 | popov_mysql | ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+> CREATE TABLE employee (
+    employee_id INT PRIMARY KEY,
+    full_name VARCHAR(100) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+Затронуто строк: 0
+> CREATE TABLE booking (
+    booking_id INT PRIMARY KEY,
+    employee_id INT NOT NULL,
+    starts_at DATETIME NOT NULL,
+    ends_at DATETIME NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    CONSTRAINT fk_booking_employee FOREIGN KEY (employee_id)
+        REFERENCES employee(employee_id),
+    CONSTRAINT ck_booking_time CHECK (ends_at > starts_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+Затронуто строк: 0
+> INSERT INTO employee VALUES (1,'Анна'),(2,'Борис')
+Затронуто строк: 2
+> INSERT INTO booking VALUES
+ (101,1,'2026-10-12 09:00','2026-10-12 10:00','confirmed'),
+ (102,2,'2026-10-12 10:00','2026-10-12 11:00','created'),
+ (103,1,'2026-10-13 09:00','2026-10-13 10:00','cancelled')
+Затронуто строк: 3
+> SELECT b.booking_id,e.full_name,b.starts_at,b.ends_at,b.status
+FROM booking b INNER JOIN employee e ON b.employee_id=e.employee_id
+ORDER BY b.booking_id
+booking_id | full_name | starts_at | ends_at | status
+101 | Анна | 2026-10-12 09:00:00 | 2026-10-12 10:00:00 | confirmed
+102 | Борис | 2026-10-12 10:00:00 | 2026-10-12 11:00:00 | created
+103 | Анна | 2026-10-13 09:00:00 | 2026-10-13 10:00:00 | cancelled
+> SELECT employee_id, COUNT(*) AS booking_count FROM booking
+GROUP BY employee_id ORDER BY employee_id
+employee_id | booking_count
+1 | 2
+2 | 1
+> START TRANSACTION
+Затронуто строк: 0
+> INSERT INTO booking VALUES (1003,1,'2026-12-10 12:00','2026-12-10 13:00','created')
+Затронуто строк: 1
+> SELECT * FROM booking WHERE booking_id=1003
+booking_id | employee_id | starts_at | ends_at | status
+1003 | 1 | 2026-12-10 12:00:00 | 2026-12-10 13:00:00 | created
+> ROLLBACK
+Затронуто строк: 0
+> SELECT COUNT(*) AS remaining FROM booking WHERE booking_id=1003
+remaining
+0
+> CREATE TABLE booking_perf (
+    employee_id INT, starts_at DATETIME, status VARCHAR(20)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+Затронуто строк: 0
+
+21_rejections.sql
+> USE popov_mysql
+Затронуто строк: 0
+> INSERT INTO booking VALUES (1001,999,'2026-12-10 09:00','2026-12-10 10:00','created')
+(1452, 'Cannot add or update a child row: a foreign key constraint fails (`popov_mysql`.`booking`, CONSTRAINT `fk_booking_employee` FOREIGN KEY (`employee_id`) REFERENCES `employee` (`employee_id`))')
+> INSERT INTO booking VALUES (1002,1,'2026-12-10 10:00','2026-12-10 09:00','created')
+(3819, "Check constraint 'ck_booking_time' is violated.")
+> SELECT COUNT(*) AS total FROM booking
+total
+3
+> SELECT COUNT(*) AS invalid_rows FROM booking WHERE booking_id IN (1001,1002,1003)
+invalid_rows
+0
+
+21_data.sql
+
+MySQL 8.4. После 21_mysql_seed.sql и загрузки 21_data.sql. Выполнить один раз в одной сессии.
+> USE popov_mysql
+Затронуто строк: 0
+> SELECT COUNT(*),COUNT(DISTINCT employee_id),MIN(starts_at),MAX(starts_at) FROM booking_perf
+COUNT(*) | COUNT(DISTINCT employee_id) | MIN(starts_at) | MAX(starts_at)
+100000 | 1000 | 2026-01-01 00:00:00 | 2026-03-11 10:39:00
+> SELECT status,COUNT(*) FROM booking_perf GROUP BY status ORDER BY status
+status | COUNT(*)
+cancelled | 33333
+confirmed | 33333
+created | 33334
+> SELECT MIN(n),MAX(n) FROM (SELECT employee_id,COUNT(*) AS n FROM booking_perf GROUP BY employee_id) s
+MIN(n) | MAX(n)
+100 | 100
+SHA-256 по starts_at: 965094db9574b77e7458a755aedd9084638775bb363b4b1ad4bd03c3e0119bba
+> ANALYZE TABLE booking_perf
+Table | Op | Msg_type | Msg_text
+popov_mysql.booking_perf | analyze | status | OK
+> SHOW INDEX FROM booking_perf
+Table | Non_unique | Key_name | Seq_in_index | Column_name | Collation | Cardinality | Sub_part | Packed | Null | Index_type | Comment | Index_comment | Visible | Expression
+
+A1 — первый план для прогрева, затем пять измерений. Время последней строки корневого узла, мс.
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42
+EXPLAIN
+-> Filter: (booking_perf.employee_id = 42)  (cost=10088 rows=9999) (actual time=0.0293..60 rows=100 loops=1)
+    -> Table scan on booking_perf  (cost=10088 rows=99994) (actual time=0.0102..54.7 rows=100000 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42
+EXPLAIN
+-> Filter: (booking_perf.employee_id = 42)  (cost=10088 rows=9999) (actual time=0.228..53.3 rows=100 loops=1)
+    -> Table scan on booking_perf  (cost=10088 rows=99994) (actual time=0.209..48.4 rows=100000 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42
+EXPLAIN
+-> Filter: (booking_perf.employee_id = 42)  (cost=10088 rows=9999) (actual time=0.0335..51.5 rows=100 loops=1)
+    -> Table scan on booking_perf  (cost=10088 rows=99994) (actual time=0.0146..46.5 rows=100000 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42
+EXPLAIN
+-> Filter: (booking_perf.employee_id = 42)  (cost=10088 rows=9999) (actual time=0.0318..59.1 rows=100 loops=1)
+    -> Table scan on booking_perf  (cost=10088 rows=99994) (actual time=0.0133..51.2 rows=100000 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42
+EXPLAIN
+-> Filter: (booking_perf.employee_id = 42)  (cost=10088 rows=9999) (actual time=0.0366..52 rows=100 loops=1)
+    -> Table scan on booking_perf  (cost=10088 rows=99994) (actual time=0.017..45.7 rows=100000 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42
+EXPLAIN
+-> Filter: (booking_perf.employee_id = 42)  (cost=10088 rows=9999) (actual time=0.0355..60.4 rows=100 loops=1)
+    -> Table scan on booking_perf  (cost=10088 rows=99994) (actual time=0.0164..54.6 rows=100000 loops=1)
+
+> SELECT * FROM booking_perf WHERE employee_id=42
+employee_id | starts_at | status
+42 | 2026-01-01 00:41:00 | cancelled
+42 | 2026-01-01 17:21:00 | created
+42 | 2026-01-02 10:01:00 | confirmed
+42 | 2026-01-03 02:41:00 | cancelled
+42 | 2026-01-03 19:21:00 | created
+42 | 2026-01-04 12:01:00 | confirmed
+42 | 2026-01-05 04:41:00 | cancelled
+42 | 2026-01-05 21:21:00 | created
+42 | 2026-01-06 14:01:00 | confirmed
+42 | 2026-01-07 06:41:00 | cancelled
+42 | 2026-01-07 23:21:00 | created
+42 | 2026-01-08 16:01:00 | confirmed
+42 | 2026-01-09 08:41:00 | cancelled
+42 | 2026-01-10 01:21:00 | created
+42 | 2026-01-10 18:01:00 | confirmed
+42 | 2026-01-11 10:41:00 | cancelled
+42 | 2026-01-12 03:21:00 | created
+42 | 2026-01-12 20:01:00 | confirmed
+42 | 2026-01-13 12:41:00 | cancelled
+42 | 2026-01-14 05:21:00 | created
+42 | 2026-01-14 22:01:00 | confirmed
+42 | 2026-01-15 14:41:00 | cancelled
+42 | 2026-01-16 07:21:00 | created
+42 | 2026-01-17 00:01:00 | confirmed
+42 | 2026-01-17 16:41:00 | cancelled
+42 | 2026-01-18 09:21:00 | created
+42 | 2026-01-19 02:01:00 | confirmed
+42 | 2026-01-19 18:41:00 | cancelled
+42 | 2026-01-20 11:21:00 | created
+42 | 2026-01-21 04:01:00 | confirmed
+42 | 2026-01-21 20:41:00 | cancelled
+42 | 2026-01-22 13:21:00 | created
+42 | 2026-01-23 06:01:00 | confirmed
+42 | 2026-01-23 22:41:00 | cancelled
+42 | 2026-01-24 15:21:00 | created
+42 | 2026-01-25 08:01:00 | confirmed
+42 | 2026-01-26 00:41:00 | cancelled
+42 | 2026-01-26 17:21:00 | created
+42 | 2026-01-27 10:01:00 | confirmed
+42 | 2026-01-28 02:41:00 | cancelled
+42 | 2026-01-28 19:21:00 | created
+42 | 2026-01-29 12:01:00 | confirmed
+42 | 2026-01-30 04:41:00 | cancelled
+42 | 2026-01-30 21:21:00 | created
+42 | 2026-01-31 14:01:00 | confirmed
+42 | 2026-02-01 06:41:00 | cancelled
+42 | 2026-02-01 23:21:00 | created
+42 | 2026-02-02 16:01:00 | confirmed
+42 | 2026-02-03 08:41:00 | cancelled
+42 | 2026-02-04 01:21:00 | created
+42 | 2026-02-04 18:01:00 | confirmed
+42 | 2026-02-05 10:41:00 | cancelled
+42 | 2026-02-06 03:21:00 | created
+42 | 2026-02-06 20:01:00 | confirmed
+42 | 2026-02-07 12:41:00 | cancelled
+42 | 2026-02-08 05:21:00 | created
+42 | 2026-02-08 22:01:00 | confirmed
+42 | 2026-02-09 14:41:00 | cancelled
+42 | 2026-02-10 07:21:00 | created
+42 | 2026-02-11 00:01:00 | confirmed
+42 | 2026-02-11 16:41:00 | cancelled
+42 | 2026-02-12 09:21:00 | created
+42 | 2026-02-13 02:01:00 | confirmed
+42 | 2026-02-13 18:41:00 | cancelled
+42 | 2026-02-14 11:21:00 | created
+42 | 2026-02-15 04:01:00 | confirmed
+42 | 2026-02-15 20:41:00 | cancelled
+42 | 2026-02-16 13:21:00 | created
+42 | 2026-02-17 06:01:00 | confirmed
+42 | 2026-02-17 22:41:00 | cancelled
+42 | 2026-02-18 15:21:00 | created
+42 | 2026-02-19 08:01:00 | confirmed
+42 | 2026-02-20 00:41:00 | cancelled
+42 | 2026-02-20 17:21:00 | created
+42 | 2026-02-21 10:01:00 | confirmed
+42 | 2026-02-22 02:41:00 | cancelled
+42 | 2026-02-22 19:21:00 | created
+42 | 2026-02-23 12:01:00 | confirmed
+42 | 2026-02-24 04:41:00 | cancelled
+42 | 2026-02-24 21:21:00 | created
+42 | 2026-02-25 14:01:00 | confirmed
+42 | 2026-02-26 06:41:00 | cancelled
+42 | 2026-02-26 23:21:00 | created
+42 | 2026-02-27 16:01:00 | confirmed
+42 | 2026-02-28 08:41:00 | cancelled
+42 | 2026-03-01 01:21:00 | created
+42 | 2026-03-01 18:01:00 | confirmed
+42 | 2026-03-02 10:41:00 | cancelled
+42 | 2026-03-03 03:21:00 | created
+42 | 2026-03-03 20:01:00 | confirmed
+42 | 2026-03-04 12:41:00 | cancelled
+42 | 2026-03-05 05:21:00 | created
+42 | 2026-03-05 22:01:00 | confirmed
+42 | 2026-03-06 14:41:00 | cancelled
+42 | 2026-03-07 07:21:00 | created
+42 | 2026-03-08 00:01:00 | confirmed
+42 | 2026-03-08 16:41:00 | cancelled
+42 | 2026-03-09 09:21:00 | created
+42 | 2026-03-10 02:01:00 | confirmed
+42 | 2026-03-10 18:41:00 | cancelled
+SHA-256 упорядоченных строк: 56c1995ffe24a58500fcf29fa58aa8f96cc9427bddc122cfa28ccdbc858785c0
+[53.3, 51.5, 59.1, 52.0, 60.4] мс. Медиана: 53.3
+> CREATE INDEX ix_perf_employee ON booking_perf(employee_id)
+Затронуто строк: 0
+> ANALYZE TABLE booking_perf
+Table | Op | Msg_type | Msg_text
+popov_mysql.booking_perf | analyze | status | OK
+> SHOW INDEX FROM booking_perf
+Table | Non_unique | Key_name | Seq_in_index | Column_name | Collation | Cardinality | Sub_part | Packed | Null | Index_type | Comment | Index_comment | Visible | Expression
+booking_perf | 1 | ix_perf_employee | 1 | employee_id | A | 999 | None | None | YES | BTREE |  |  | YES | None
+
+A2 — первый план для прогрева, затем пять измерений. Время последней строки корневого узла, мс.
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42
+EXPLAIN
+-> Index lookup on booking_perf using ix_perf_employee (employee_id=42)  (cost=35 rows=100) (actual time=0.0122..0.374 rows=100 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42
+EXPLAIN
+-> Index lookup on booking_perf using ix_perf_employee (employee_id=42)  (cost=35 rows=100) (actual time=0.00895..0.203 rows=100 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42
+EXPLAIN
+-> Index lookup on booking_perf using ix_perf_employee (employee_id=42)  (cost=35 rows=100) (actual time=0.00925..0.712 rows=100 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42
+EXPLAIN
+-> Index lookup on booking_perf using ix_perf_employee (employee_id=42)  (cost=35 rows=100) (actual time=0.0111..0.188 rows=100 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42
+EXPLAIN
+-> Index lookup on booking_perf using ix_perf_employee (employee_id=42)  (cost=35 rows=100) (actual time=0.00732..0.244 rows=100 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42
+EXPLAIN
+-> Index lookup on booking_perf using ix_perf_employee (employee_id=42)  (cost=35 rows=100) (actual time=0.00652..0.147 rows=100 loops=1)
+
+> SELECT * FROM booking_perf WHERE employee_id=42
+employee_id | starts_at | status
+42 | 2026-01-01 00:41:00 | cancelled
+42 | 2026-01-01 17:21:00 | created
+42 | 2026-01-02 10:01:00 | confirmed
+42 | 2026-01-03 02:41:00 | cancelled
+42 | 2026-01-03 19:21:00 | created
+42 | 2026-01-04 12:01:00 | confirmed
+42 | 2026-01-05 04:41:00 | cancelled
+42 | 2026-01-05 21:21:00 | created
+42 | 2026-01-06 14:01:00 | confirmed
+42 | 2026-01-07 06:41:00 | cancelled
+42 | 2026-01-07 23:21:00 | created
+42 | 2026-01-08 16:01:00 | confirmed
+42 | 2026-01-09 08:41:00 | cancelled
+42 | 2026-01-10 01:21:00 | created
+42 | 2026-01-10 18:01:00 | confirmed
+42 | 2026-01-11 10:41:00 | cancelled
+42 | 2026-01-12 03:21:00 | created
+42 | 2026-01-12 20:01:00 | confirmed
+42 | 2026-01-13 12:41:00 | cancelled
+42 | 2026-01-14 05:21:00 | created
+42 | 2026-01-14 22:01:00 | confirmed
+42 | 2026-01-15 14:41:00 | cancelled
+42 | 2026-01-16 07:21:00 | created
+42 | 2026-01-17 00:01:00 | confirmed
+42 | 2026-01-17 16:41:00 | cancelled
+42 | 2026-01-18 09:21:00 | created
+42 | 2026-01-19 02:01:00 | confirmed
+42 | 2026-01-19 18:41:00 | cancelled
+42 | 2026-01-20 11:21:00 | created
+42 | 2026-01-21 04:01:00 | confirmed
+42 | 2026-01-21 20:41:00 | cancelled
+42 | 2026-01-22 13:21:00 | created
+42 | 2026-01-23 06:01:00 | confirmed
+42 | 2026-01-23 22:41:00 | cancelled
+42 | 2026-01-24 15:21:00 | created
+42 | 2026-01-25 08:01:00 | confirmed
+42 | 2026-01-26 00:41:00 | cancelled
+42 | 2026-01-26 17:21:00 | created
+42 | 2026-01-27 10:01:00 | confirmed
+42 | 2026-01-28 02:41:00 | cancelled
+42 | 2026-01-28 19:21:00 | created
+42 | 2026-01-29 12:01:00 | confirmed
+42 | 2026-01-30 04:41:00 | cancelled
+42 | 2026-01-30 21:21:00 | created
+42 | 2026-01-31 14:01:00 | confirmed
+42 | 2026-02-01 06:41:00 | cancelled
+42 | 2026-02-01 23:21:00 | created
+42 | 2026-02-02 16:01:00 | confirmed
+42 | 2026-02-03 08:41:00 | cancelled
+42 | 2026-02-04 01:21:00 | created
+42 | 2026-02-04 18:01:00 | confirmed
+42 | 2026-02-05 10:41:00 | cancelled
+42 | 2026-02-06 03:21:00 | created
+42 | 2026-02-06 20:01:00 | confirmed
+42 | 2026-02-07 12:41:00 | cancelled
+42 | 2026-02-08 05:21:00 | created
+42 | 2026-02-08 22:01:00 | confirmed
+42 | 2026-02-09 14:41:00 | cancelled
+42 | 2026-02-10 07:21:00 | created
+42 | 2026-02-11 00:01:00 | confirmed
+42 | 2026-02-11 16:41:00 | cancelled
+42 | 2026-02-12 09:21:00 | created
+42 | 2026-02-13 02:01:00 | confirmed
+42 | 2026-02-13 18:41:00 | cancelled
+42 | 2026-02-14 11:21:00 | created
+42 | 2026-02-15 04:01:00 | confirmed
+42 | 2026-02-15 20:41:00 | cancelled
+42 | 2026-02-16 13:21:00 | created
+42 | 2026-02-17 06:01:00 | confirmed
+42 | 2026-02-17 22:41:00 | cancelled
+42 | 2026-02-18 15:21:00 | created
+42 | 2026-02-19 08:01:00 | confirmed
+42 | 2026-02-20 00:41:00 | cancelled
+42 | 2026-02-20 17:21:00 | created
+42 | 2026-02-21 10:01:00 | confirmed
+42 | 2026-02-22 02:41:00 | cancelled
+42 | 2026-02-22 19:21:00 | created
+42 | 2026-02-23 12:01:00 | confirmed
+42 | 2026-02-24 04:41:00 | cancelled
+42 | 2026-02-24 21:21:00 | created
+42 | 2026-02-25 14:01:00 | confirmed
+42 | 2026-02-26 06:41:00 | cancelled
+42 | 2026-02-26 23:21:00 | created
+42 | 2026-02-27 16:01:00 | confirmed
+42 | 2026-02-28 08:41:00 | cancelled
+42 | 2026-03-01 01:21:00 | created
+42 | 2026-03-01 18:01:00 | confirmed
+42 | 2026-03-02 10:41:00 | cancelled
+42 | 2026-03-03 03:21:00 | created
+42 | 2026-03-03 20:01:00 | confirmed
+42 | 2026-03-04 12:41:00 | cancelled
+42 | 2026-03-05 05:21:00 | created
+42 | 2026-03-05 22:01:00 | confirmed
+42 | 2026-03-06 14:41:00 | cancelled
+42 | 2026-03-07 07:21:00 | created
+42 | 2026-03-08 00:01:00 | confirmed
+42 | 2026-03-08 16:41:00 | cancelled
+42 | 2026-03-09 09:21:00 | created
+42 | 2026-03-10 02:01:00 | confirmed
+42 | 2026-03-10 18:41:00 | cancelled
+SHA-256 упорядоченных строк: 56c1995ffe24a58500fcf29fa58aa8f96cc9427bddc122cfa28ccdbc858785c0
+[0.203, 0.712, 0.188, 0.244, 0.147] мс. Медиана: 0.203
+
+B1 — первый план для прогрева, затем пять измерений. Время последней строки корневого узла, мс.
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=28.3 rows=10) (actual time=0.423..0.424 rows=10 loops=1)
+    -> Sort: booking_perf.starts_at, limit input to 10 row(s) per chunk  (cost=28.3 rows=100) (actual time=0.422..0.423 rows=10 loops=1)
+        -> Filter: (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00')  (cost=28.3 rows=100) (actual time=0.104..0.406 rows=55 loops=1)
+            -> Index lookup on booking_perf using ix_perf_employee (employee_id=42)  (cost=28.3 rows=100) (actual time=0.0114..0.398 rows=100 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=28.3 rows=10) (actual time=0.314..0.315 rows=10 loops=1)
+    -> Sort: booking_perf.starts_at, limit input to 10 row(s) per chunk  (cost=28.3 rows=100) (actual time=0.314..0.314 rows=10 loops=1)
+        -> Filter: (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00')  (cost=28.3 rows=100) (actual time=0.0825..0.301 rows=55 loops=1)
+            -> Index lookup on booking_perf using ix_perf_employee (employee_id=42)  (cost=28.3 rows=100) (actual time=0.00972..0.293 rows=100 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=28.3 rows=10) (actual time=0.209..0.21 rows=10 loops=1)
+    -> Sort: booking_perf.starts_at, limit input to 10 row(s) per chunk  (cost=28.3 rows=100) (actual time=0.208..0.209 rows=10 loops=1)
+        -> Filter: (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00')  (cost=28.3 rows=100) (actual time=0.0822..0.197 rows=55 loops=1)
+            -> Index lookup on booking_perf using ix_perf_employee (employee_id=42)  (cost=28.3 rows=100) (actual time=0.00907..0.19 rows=100 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=28.3 rows=10) (actual time=0.302..0.303 rows=10 loops=1)
+    -> Sort: booking_perf.starts_at, limit input to 10 row(s) per chunk  (cost=28.3 rows=100) (actual time=0.301..0.302 rows=10 loops=1)
+        -> Filter: (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00')  (cost=28.3 rows=100) (actual time=0.0774..0.288 rows=55 loops=1)
+            -> Index lookup on booking_perf using ix_perf_employee (employee_id=42)  (cost=28.3 rows=100) (actual time=0.00811..0.28 rows=100 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=28.3 rows=10) (actual time=0.168..0.169 rows=10 loops=1)
+    -> Sort: booking_perf.starts_at, limit input to 10 row(s) per chunk  (cost=28.3 rows=100) (actual time=0.167..0.168 rows=10 loops=1)
+        -> Filter: (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00')  (cost=28.3 rows=100) (actual time=0.0745..0.157 rows=55 loops=1)
+            -> Index lookup on booking_perf using ix_perf_employee (employee_id=42)  (cost=28.3 rows=100) (actual time=0.00691..0.15 rows=100 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=28.3 rows=10) (actual time=0.164..0.165 rows=10 loops=1)
+    -> Sort: booking_perf.starts_at, limit input to 10 row(s) per chunk  (cost=28.3 rows=100) (actual time=0.164..0.164 rows=10 loops=1)
+        -> Filter: (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00')  (cost=28.3 rows=100) (actual time=0.0733..0.154 rows=55 loops=1)
+            -> Index lookup on booking_perf using ix_perf_employee (employee_id=42)  (cost=28.3 rows=100) (actual time=0.0066..0.148 rows=100 loops=1)
+
+> SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+employee_id | starts_at | status
+42 | 2026-02-01 06:41:00 | cancelled
+42 | 2026-02-01 23:21:00 | created
+42 | 2026-02-02 16:01:00 | confirmed
+42 | 2026-02-03 08:41:00 | cancelled
+42 | 2026-02-04 01:21:00 | created
+42 | 2026-02-04 18:01:00 | confirmed
+42 | 2026-02-05 10:41:00 | cancelled
+42 | 2026-02-06 03:21:00 | created
+42 | 2026-02-06 20:01:00 | confirmed
+42 | 2026-02-07 12:41:00 | cancelled
+SHA-256 упорядоченных строк: 058d72789a7be3fbe38a3c73becfd726bb7b5613a475f326ee759b855d50fce5
+[0.315, 0.21, 0.303, 0.169, 0.165] мс. Медиана: 0.21
+> DROP INDEX ix_perf_employee ON booking_perf
+Затронуто строк: 0
+> CREATE INDEX ix_perf_employee_starts ON booking_perf(employee_id,starts_at)
+Затронуто строк: 0
+> ANALYZE TABLE booking_perf
+Table | Op | Msg_type | Msg_text
+popov_mysql.booking_perf | analyze | status | OK
+> SHOW INDEX FROM booking_perf
+Table | Non_unique | Key_name | Seq_in_index | Column_name | Collation | Cardinality | Sub_part | Packed | Null | Index_type | Comment | Index_comment | Visible | Expression
+booking_perf | 1 | ix_perf_employee_starts | 1 | employee_id | A | 997 | None | None | YES | BTREE |  |  | YES | None
+booking_perf | 1 | ix_perf_employee_starts | 2 | starts_at | A | 99994 | None | None | YES | BTREE |  |  | YES | None
+
+B2 — первый план для прогрева, затем пять измерений. Время последней строки корневого узла, мс.
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=25 rows=10) (actual time=0.0167..0.0445 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_employee_starts over (employee_id = 42 AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.employee_id = 42) and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=25 rows=55) (actual time=0.0158..0.0431 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=25 rows=10) (actual time=0.0157..0.0407 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_employee_starts over (employee_id = 42 AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.employee_id = 42) and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=25 rows=55) (actual time=0.0153..0.0397 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=25 rows=10) (actual time=0.0107..0.0283 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_employee_starts over (employee_id = 42 AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.employee_id = 42) and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=25 rows=55) (actual time=0.0103..0.0274 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=25 rows=10) (actual time=0.0193..0.04 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_employee_starts over (employee_id = 42 AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.employee_id = 42) and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=25 rows=55) (actual time=0.0189..0.039 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=25 rows=10) (actual time=0.0135..0.0327 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_employee_starts over (employee_id = 42 AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.employee_id = 42) and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=25 rows=55) (actual time=0.013..0.0316 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=25 rows=10) (actual time=0.00998..0.0273 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_employee_starts over (employee_id = 42 AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.employee_id = 42) and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=25 rows=55) (actual time=0.00961..0.0263 rows=10 loops=1)
+
+> SELECT * FROM booking_perf WHERE employee_id=42 AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+employee_id | starts_at | status
+42 | 2026-02-01 06:41:00 | cancelled
+42 | 2026-02-01 23:21:00 | created
+42 | 2026-02-02 16:01:00 | confirmed
+42 | 2026-02-03 08:41:00 | cancelled
+42 | 2026-02-04 01:21:00 | created
+42 | 2026-02-04 18:01:00 | confirmed
+42 | 2026-02-05 10:41:00 | cancelled
+42 | 2026-02-06 03:21:00 | created
+42 | 2026-02-06 20:01:00 | confirmed
+42 | 2026-02-07 12:41:00 | cancelled
+SHA-256 упорядоченных строк: 058d72789a7be3fbe38a3c73becfd726bb7b5613a475f326ee759b855d50fce5
+[0.0407, 0.0283, 0.04, 0.0327, 0.0273] мс. Медиана: 0.0327
+
+C1 — первый план для прогрева, затем пять измерений. Время последней строки корневого узла, мс.
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=10088 rows=10) (actual time=65.2..65.2 rows=10 loops=1)
+    -> Sort: booking_perf.starts_at, limit input to 10 row(s) per chunk  (cost=10088 rows=99994) (actual time=65.2..65.2 rows=10 loops=1)
+        -> Filter: ((booking_perf.`status` = 'created') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=10088 rows=99994) (actual time=30.9..63.1 rows=18454 loops=1)
+            -> Table scan on booking_perf  (cost=10088 rows=99994) (actual time=0.00887..49 rows=100000 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=10088 rows=10) (actual time=69.5..69.5 rows=10 loops=1)
+    -> Sort: booking_perf.starts_at, limit input to 10 row(s) per chunk  (cost=10088 rows=99994) (actual time=69.5..69.5 rows=10 loops=1)
+        -> Filter: ((booking_perf.`status` = 'created') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=10088 rows=99994) (actual time=26.3..67 rows=18454 loops=1)
+            -> Table scan on booking_perf  (cost=10088 rows=99994) (actual time=0.014..54.5 rows=100000 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=10088 rows=10) (actual time=74.9..74.9 rows=10 loops=1)
+    -> Sort: booking_perf.starts_at, limit input to 10 row(s) per chunk  (cost=10088 rows=99994) (actual time=74.9..74.9 rows=10 loops=1)
+        -> Filter: ((booking_perf.`status` = 'created') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=10088 rows=99994) (actual time=29.2..71.7 rows=18454 loops=1)
+            -> Table scan on booking_perf  (cost=10088 rows=99994) (actual time=0.0132..54.3 rows=100000 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=10088 rows=10) (actual time=60.8..60.8 rows=10 loops=1)
+    -> Sort: booking_perf.starts_at, limit input to 10 row(s) per chunk  (cost=10088 rows=99994) (actual time=60.8..60.8 rows=10 loops=1)
+        -> Filter: ((booking_perf.`status` = 'created') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=10088 rows=99994) (actual time=25.5..58.7 rows=18454 loops=1)
+            -> Table scan on booking_perf  (cost=10088 rows=99994) (actual time=0.0155..47.2 rows=100000 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=10088 rows=10) (actual time=73.2..73.2 rows=10 loops=1)
+    -> Sort: booking_perf.starts_at, limit input to 10 row(s) per chunk  (cost=10088 rows=99994) (actual time=73.2..73.2 rows=10 loops=1)
+        -> Filter: ((booking_perf.`status` = 'created') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=10088 rows=99994) (actual time=34.6..71.1 rows=18454 loops=1)
+            -> Table scan on booking_perf  (cost=10088 rows=99994) (actual time=0.0152..57.7 rows=100000 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=10088 rows=10) (actual time=69.3..69.3 rows=10 loops=1)
+    -> Sort: booking_perf.starts_at, limit input to 10 row(s) per chunk  (cost=10088 rows=99994) (actual time=69.3..69.3 rows=10 loops=1)
+        -> Filter: ((booking_perf.`status` = 'created') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=10088 rows=99994) (actual time=27.3..66.8 rows=18454 loops=1)
+            -> Table scan on booking_perf  (cost=10088 rows=99994) (actual time=0.0136..54.7 rows=100000 loops=1)
+
+> SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+employee_id | starts_at | status
+641 | 2026-02-01 00:00:00 | created
+644 | 2026-02-01 00:03:00 | created
+647 | 2026-02-01 00:06:00 | created
+650 | 2026-02-01 00:09:00 | created
+653 | 2026-02-01 00:12:00 | created
+656 | 2026-02-01 00:15:00 | created
+659 | 2026-02-01 00:18:00 | created
+662 | 2026-02-01 00:21:00 | created
+665 | 2026-02-01 00:24:00 | created
+668 | 2026-02-01 00:27:00 | created
+SHA-256 упорядоченных строк: d17cb119c3252c81fe474dee69ac7f1df930a87cd80ae892154c6c8a71816b0b
+[69.5, 74.9, 60.8, 73.2, 69.3] мс. Медиана: 69.5
+> CREATE INDEX ix_perf_status_starts ON booking_perf(status,starts_at)
+Затронуто строк: 0
+> ANALYZE TABLE booking_perf
+Table | Op | Msg_type | Msg_text
+popov_mysql.booking_perf | analyze | status | OK
+> SHOW INDEX FROM booking_perf
+Table | Non_unique | Key_name | Seq_in_index | Column_name | Collation | Cardinality | Sub_part | Packed | Null | Index_type | Comment | Index_comment | Visible | Expression
+booking_perf | 1 | ix_perf_employee_starts | 1 | employee_id | A | 1010 | None | None | YES | BTREE |  |  | YES | None
+booking_perf | 1 | ix_perf_employee_starts | 2 | starts_at | A | 97479 | None | None | YES | BTREE |  |  | YES | None
+booking_perf | 1 | ix_perf_status_starts | 1 | status | A | 2 | None | None | YES | BTREE |  |  | YES | None
+booking_perf | 1 | ix_perf_status_starts | 2 | starts_at | A | 97479 | None | None | YES | BTREE |  |  | YES | None
+
+C2 — первый план для прогрева, затем пять измерений. Время последней строки корневого узла, мс.
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=9836 rows=10) (actual time=0.0531..0.0708 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_status_starts over (status = 'created' AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.`status` = 'created') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=9836 rows=35560) (actual time=0.0521..0.0692 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=9836 rows=10) (actual time=0.0142..0.0305 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_status_starts over (status = 'created' AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.`status` = 'created') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=9836 rows=35560) (actual time=0.0138..0.0296 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=9836 rows=10) (actual time=0.0108..0.0266 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_status_starts over (status = 'created' AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.`status` = 'created') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=9836 rows=35560) (actual time=0.0104..0.0256 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=9836 rows=10) (actual time=0.0119..0.0283 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_status_starts over (status = 'created' AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.`status` = 'created') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=9836 rows=35560) (actual time=0.0115..0.0273 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=9836 rows=10) (actual time=0.0148..0.0318 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_status_starts over (status = 'created' AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.`status` = 'created') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=9836 rows=35560) (actual time=0.0141..0.0305 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=9836 rows=10) (actual time=0.0136..0.0303 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_status_starts over (status = 'created' AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.`status` = 'created') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=9836 rows=35560) (actual time=0.013..0.0291 rows=10 loops=1)
+
+> SELECT * FROM booking_perf WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+employee_id | starts_at | status
+641 | 2026-02-01 00:00:00 | created
+644 | 2026-02-01 00:03:00 | created
+647 | 2026-02-01 00:06:00 | created
+650 | 2026-02-01 00:09:00 | created
+653 | 2026-02-01 00:12:00 | created
+656 | 2026-02-01 00:15:00 | created
+659 | 2026-02-01 00:18:00 | created
+662 | 2026-02-01 00:21:00 | created
+665 | 2026-02-01 00:24:00 | created
+668 | 2026-02-01 00:27:00 | created
+SHA-256 упорядоченных строк: d17cb119c3252c81fe474dee69ac7f1df930a87cd80ae892154c6c8a71816b0b
+[0.0305, 0.0266, 0.0283, 0.0318, 0.0303] мс. Медиана: 0.0303
+
+C3 — первый план для прогрева, затем пять измерений. Время последней строки корневого узла, мс.
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='confirmed' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=9836 rows=10) (actual time=0.0153..0.123 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_status_starts over (status = 'confirmed' AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.`status` = 'confirmed') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=9836 rows=36372) (actual time=0.0146..0.122 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='confirmed' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=9836 rows=10) (actual time=0.0119..0.0283 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_status_starts over (status = 'confirmed' AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.`status` = 'confirmed') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=9836 rows=36372) (actual time=0.0115..0.0272 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='confirmed' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=9836 rows=10) (actual time=0.0122..0.0287 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_status_starts over (status = 'confirmed' AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.`status` = 'confirmed') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=9836 rows=36372) (actual time=0.0118..0.0278 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='confirmed' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=9836 rows=10) (actual time=0.0123..0.0287 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_status_starts over (status = 'confirmed' AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.`status` = 'confirmed') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=9836 rows=36372) (actual time=0.0119..0.0277 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='confirmed' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=9836 rows=10) (actual time=0.00846..0.14 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_status_starts over (status = 'confirmed' AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.`status` = 'confirmed') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=9836 rows=36372) (actual time=0.00807..0.0277 rows=10 loops=1)
+
+> EXPLAIN ANALYZE SELECT * FROM booking_perf WHERE status='confirmed' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+EXPLAIN
+-> Limit: 10 row(s)  (cost=9836 rows=10) (actual time=0.012..0.0282 rows=10 loops=1)
+    -> Index range scan on booking_perf using ix_perf_status_starts over (status = 'confirmed' AND '2026-02-01 00:00:00' <= starts_at), with index condition: ((booking_perf.`status` = 'confirmed') and (booking_perf.starts_at >= TIMESTAMP'2026-02-01 00:00:00'))  (cost=9836 rows=36372) (actual time=0.0116..0.0272 rows=10 loops=1)
+
+> SELECT * FROM booking_perf WHERE status='confirmed' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10
+employee_id | starts_at | status
+642 | 2026-02-01 00:01:00 | confirmed
+645 | 2026-02-01 00:04:00 | confirmed
+648 | 2026-02-01 00:07:00 | confirmed
+651 | 2026-02-01 00:10:00 | confirmed
+654 | 2026-02-01 00:13:00 | confirmed
+657 | 2026-02-01 00:16:00 | confirmed
+660 | 2026-02-01 00:19:00 | confirmed
+663 | 2026-02-01 00:22:00 | confirmed
+666 | 2026-02-01 00:25:00 | confirmed
+669 | 2026-02-01 00:28:00 | confirmed
+SHA-256 упорядоченных строк: 5b3124015477492471019061ce92b1a0d5e4593093785c70790d0cd17e0f9004
+[0.0283, 0.0287, 0.0287, 0.14, 0.0282] мс. Медиана: 0.0287
+
+D. Две копии по 100000 строк. Один и тот же пакет, сдвинутый на год.
+> CREATE TABLE booking_perf_noidx (employee_id INT, starts_at DATETIME, status VARCHAR(20)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+Затронуто строк: 0
+> CREATE TABLE booking_perf_idx LIKE booking_perf_noidx
+Затронуто строк: 0
+> INSERT INTO booking_perf_noidx SELECT * FROM booking_perf ORDER BY starts_at
+Затронуто строк: 100000
+> INSERT INTO booking_perf_idx SELECT * FROM booking_perf ORDER BY starts_at
+Затронуто строк: 100000
+> CREATE INDEX ix_test_employee_starts ON booking_perf_idx(employee_id,starts_at)
+Затронуто строк: 0
+> CREATE INDEX ix_test_status_starts ON booking_perf_idx(status,starts_at)
+Затронуто строк: 0
+> CREATE TEMPORARY TABLE booking_batch AS SELECT employee_id, DATE_ADD(starts_at, INTERVAL 1 YEAR) AS starts_at, status FROM booking_perf ORDER BY employee_id,starts_at,status LIMIT 1000
+Затронуто строк: 1000
+> SELECT COUNT(*) FROM booking_batch
+COUNT(*)
+1000
+
+Прогрев
+> START TRANSACTION
+Затронуто строк: 0
+> SET @t0=NOW(6)
+Затронуто строк: 0
+> INSERT INTO booking_perf_idx SELECT * FROM booking_batch
+Затронуто строк: 1000
+> SELECT TIMESTAMPDIFF(MICROSECOND,@t0,NOW(6))/1000 AS ms
+ms
+27.3660
+> ROLLBACK
+Затронуто строк: 0
+> START TRANSACTION
+Затронуто строк: 0
+> SET @t0=NOW(6)
+Затронуто строк: 0
+> INSERT INTO booking_perf_noidx SELECT * FROM booking_batch
+Затронуто строк: 1000
+> SELECT TIMESTAMPDIFF(MICROSECOND,@t0,NOW(6))/1000 AS ms
+ms
+7.4240
+> ROLLBACK
+Затронуто строк: 0
+
+Повтор 1
+> START TRANSACTION
+Затронуто строк: 0
+> SET @t0=NOW(6)
+Затронуто строк: 0
+> INSERT INTO booking_perf_noidx SELECT * FROM booking_batch
+Затронуто строк: 1000
+> SELECT TIMESTAMPDIFF(MICROSECOND,@t0,NOW(6))/1000 AS ms
+ms
+5.2960
+> ROLLBACK
+Затронуто строк: 0
+> START TRANSACTION
+Затронуто строк: 0
+> SET @t0=NOW(6)
+Затронуто строк: 0
+> INSERT INTO booking_perf_idx SELECT * FROM booking_batch
+Затронуто строк: 1000
+> SELECT TIMESTAMPDIFF(MICROSECOND,@t0,NOW(6))/1000 AS ms
+ms
+15.2460
+> ROLLBACK
+Затронуто строк: 0
+
+Повтор 2
+> START TRANSACTION
+Затронуто строк: 0
+> SET @t0=NOW(6)
+Затронуто строк: 0
+> INSERT INTO booking_perf_idx SELECT * FROM booking_batch
+Затронуто строк: 1000
+> SELECT TIMESTAMPDIFF(MICROSECOND,@t0,NOW(6))/1000 AS ms
+ms
+16.0660
+> ROLLBACK
+Затронуто строк: 0
+> START TRANSACTION
+Затронуто строк: 0
+> SET @t0=NOW(6)
+Затронуто строк: 0
+> INSERT INTO booking_perf_noidx SELECT * FROM booking_batch
+Затронуто строк: 1000
+> SELECT TIMESTAMPDIFF(MICROSECOND,@t0,NOW(6))/1000 AS ms
+ms
+7.7410
+> ROLLBACK
+Затронуто строк: 0
+
+Повтор 3
+> START TRANSACTION
+Затронуто строк: 0
+> SET @t0=NOW(6)
+Затронуто строк: 0
+> INSERT INTO booking_perf_noidx SELECT * FROM booking_batch
+Затронуто строк: 1000
+> SELECT TIMESTAMPDIFF(MICROSECOND,@t0,NOW(6))/1000 AS ms
+ms
+6.2760
+> ROLLBACK
+Затронуто строк: 0
+> START TRANSACTION
+Затронуто строк: 0
+> SET @t0=NOW(6)
+Затронуто строк: 0
+> INSERT INTO booking_perf_idx SELECT * FROM booking_batch
+Затронуто строк: 1000
+> SELECT TIMESTAMPDIFF(MICROSECOND,@t0,NOW(6))/1000 AS ms
+ms
+15.4720
+> ROLLBACK
+Затронуто строк: 0
+
+Повтор 4
+> START TRANSACTION
+Затронуто строк: 0
+> SET @t0=NOW(6)
+Затронуто строк: 0
+> INSERT INTO booking_perf_idx SELECT * FROM booking_batch
+Затронуто строк: 1000
+> SELECT TIMESTAMPDIFF(MICROSECOND,@t0,NOW(6))/1000 AS ms
+ms
+17.6570
+> ROLLBACK
+Затронуто строк: 0
+> START TRANSACTION
+Затронуто строк: 0
+> SET @t0=NOW(6)
+Затронуто строк: 0
+> INSERT INTO booking_perf_noidx SELECT * FROM booking_batch
+Затронуто строк: 1000
+> SELECT TIMESTAMPDIFF(MICROSECOND,@t0,NOW(6))/1000 AS ms
+ms
+4.5370
+> ROLLBACK
+Затронуто строк: 0
+
+Повтор 5
+> START TRANSACTION
+Затронуто строк: 0
+> SET @t0=NOW(6)
+Затронуто строк: 0
+> INSERT INTO booking_perf_noidx SELECT * FROM booking_batch
+Затронуто строк: 1000
+> SELECT TIMESTAMPDIFF(MICROSECOND,@t0,NOW(6))/1000 AS ms
+ms
+5.4140
+> ROLLBACK
+Затронуто строк: 0
+> START TRANSACTION
+Затронуто строк: 0
+> SET @t0=NOW(6)
+Затронуто строк: 0
+> INSERT INTO booking_perf_idx SELECT * FROM booking_batch
+Затронуто строк: 1000
+> SELECT TIMESTAMPDIFF(MICROSECOND,@t0,NOW(6))/1000 AS ms
+ms
+15.8780
+> ROLLBACK
+Затронуто строк: 0
+> SELECT COUNT(*) FROM booking_perf_noidx
+COUNT(*)
+100000
+SHA-256 после откатов: 965094db9574b77e7458a755aedd9084638775bb363b4b1ad4bd03c3e0119bba
+> SELECT COUNT(*) FROM booking_perf_idx
+COUNT(*)
+100000
+SHA-256 после откатов: 965094db9574b77e7458a755aedd9084638775bb363b4b1ad4bd03c3e0119bba
+> ANALYZE TABLE booking_perf_noidx,booking_perf_idx
+Table | Op | Msg_type | Msg_text
+popov_mysql.booking_perf_noidx | analyze | status | OK
+popov_mysql.booking_perf_idx | analyze | status | OK
+> SELECT TABLE_NAME,DATA_LENGTH,INDEX_LENGTH FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('booking_perf_noidx','booking_perf_idx') ORDER BY TABLE_NAME
+TABLE_NAME | DATA_LENGTH | INDEX_LENGTH
+booking_perf_idx | 5783552 | 6307840
+booking_perf_noidx | 5783552 | 0
+A1 [53.3, 51.5, 59.1, 52.0, 60.4] медиана 53.3
+A2 [0.203, 0.712, 0.188, 0.244, 0.147] медиана 0.203
+B1 [0.315, 0.21, 0.303, 0.169, 0.165] медиана 0.21
+B2 [0.0407, 0.0283, 0.04, 0.0327, 0.0273] медиана 0.0327
+C1 [69.5, 74.9, 60.8, 73.2, 69.3] медиана 69.5
+C2 [0.0305, 0.0266, 0.0283, 0.0318, 0.0303] медиана 0.0303
+C3 [0.0283, 0.0287, 0.0287, 0.14, 0.0282] медиана 0.0287
+D1 [5.296, 7.741, 6.276, 4.537, 5.414] медиана 5.414
+D2 [15.246, 16.066, 15.472, 17.657, 15.878] медиана 15.878

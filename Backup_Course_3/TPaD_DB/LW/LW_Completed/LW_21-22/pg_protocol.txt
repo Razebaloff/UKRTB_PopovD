@@ -1,0 +1,70 @@
+psql (PostgreSQL) 16.2
+-- PostgreSQL. Отдельная пустая база popov_pg. Выполнять по этапам.
+-- Этап 1
+SELECT version(),current_database();
+                                                  version                                                  | current_database 
+-----------------------------------------------------------------------------------------------------------+------------------
+ PostgreSQL 16.2 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 10.2.1 20210130 (Red Hat 10.2.1-11), 64-bit | popov_pg
+(1 row)
+
+CREATE TABLE booking_perf(employee_id integer, starts_at timestamp, status varchar(20));
+CREATE TABLE
+-- Здесь выполнить общий 21_data.sql из генератора в той же БД.
+-- Этап 2
+SELECT COUNT(*),COUNT(DISTINCT employee_id),MIN(starts_at),MAX(starts_at) FROM booking_perf;
+ count  | count |         min         |         max         
+--------+-------+---------------------+---------------------
+ 100000 |  1000 | 2026-01-01 00:00:00 | 2026-03-11 10:39:00
+(1 row)
+
+SELECT status,COUNT(*) FROM booking_perf GROUP BY status ORDER BY status;
+  status   | count 
+-----------+-------
+ cancelled | 33333
+ confirmed | 33333
+ created   | 33334
+(3 rows)
+
+SELECT MIN(n),MAX(n) FROM (SELECT employee_id,COUNT(*) AS n FROM booking_perf GROUP BY employee_id) s;
+ min | max 
+-----+-----
+ 100 | 100
+(1 row)
+
+CREATE INDEX ix_perf_created ON booking_perf(starts_at) WHERE status='created';
+CREATE INDEX
+ANALYZE booking_perf;
+ANALYZE
+EXPLAIN ANALYZE SELECT * FROM booking_perf
+WHERE status='created' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10;
+                                                                 QUERY PLAN                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.29..0.65 rows=10 width=21) (actual time=0.030..0.033 rows=10 loops=1)
+   ->  Index Scan using ix_perf_created on booking_perf  (cost=0.29..663.64 rows=18420 width=21) (actual time=0.029..0.031 rows=10 loops=1)
+         Index Cond: (starts_at >= '2026-02-01 00:00:00'::timestamp without time zone)
+ Planning Time: 0.198 ms
+ Execution Time: 0.058 ms
+(5 rows)
+
+EXPLAIN ANALYZE SELECT * FROM booking_perf
+WHERE status='confirmed' AND starts_at >= '2026-02-01' ORDER BY starts_at LIMIT 10;
+                                                             QUERY PLAN                                                             
+------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=2602.66..2602.69 rows=10 width=21) (actual time=8.085..8.228 rows=10 loops=1)
+   ->  Sort  (cost=2602.66..2648.67 rows=18402 width=21) (actual time=8.084..8.085 rows=10 loops=1)
+         Sort Key: starts_at
+         Sort Method: top-N heapsort  Memory: 25kB
+         ->  Seq Scan on booking_perf  (cost=0.00..2205.00 rows=18402 width=21) (actual time=2.422..7.126 rows=18453 loops=1)
+               Filter: ((starts_at >= '2026-02-01 00:00:00'::timestamp without time zone) AND ((status)::text = 'confirmed'::text))
+               Rows Removed by Filter: 81547
+ Planning Time: 0.033 ms
+ Execution Time: 8.239 ms
+(9 rows)
+
+SELECT pg_relation_size('ix_perf_created') AS index_bytes;
+ index_bytes 
+-------------
+      770048
+(1 row)
+
+965094db9574b77e7458a755aedd9084638775bb363b4b1ad4bd03c3e0119bba  -
